@@ -186,7 +186,21 @@ else
   printf 'error: no java on PATH, JAVA_HOME, or ~/.sstack/tools/jdk\n' >&2
   exit 1
 fi
-exec "$JAVA_BIN" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC "$@"
+# If the caller already passed -metadir (scripts/verify.sh does), just run.
+# Otherwise use a temporary metadir so TLC does not leave states/ in the repo.
+has_metadir=0
+for arg in "$@"; do
+  if [ "$arg" = -metadir ]; then
+    has_metadir=1
+    break
+  fi
+done
+if [ "$has_metadir" -eq 1 ]; then
+  exec "$JAVA_BIN" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC "$@"
+fi
+metadir="$(mktemp -d "${TMPDIR:-/tmp}/sstack-tlc.XXXXXX")"
+trap 'rm -rf "$metadir"' EXIT
+"$JAVA_BIN" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -metadir "$metadir" "$@"
 WRAP
   chmod +x "$wrapper"
 }

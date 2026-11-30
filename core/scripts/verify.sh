@@ -1,11 +1,73 @@
 #!/usr/bin/env bash
 # sstack verify: run whatever checks this project actually has.
 # Missing tools or configs are skipped. A step that runs and fails fails the script.
+# Language suites follow .sstack/preset when present, so a TypeScript project
+# does not print unrelated python/java/go skips.
+#
+# Usage:
+#   bash scripts/verify.sh          # full run (the only evidence of "done")
+#   bash scripts/verify.sh --quick  # skip UI walkthrough / e2e hooks
+#   bash scripts/verify.sh --help
+#
+# Long runs: launch this in the background and write a log, for example
+#   mkdir -p logs
+#   bash scripts/verify.sh >logs/verify.log 2>&1
+# --quick is for iteration only; do not claim the work is finished from it.
 set -u
 set -o pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
+
+HOOK_SKIP="${SSTACK_HOOK_SKIP:-78}"
+QUICK=0
+
+usage() {
+  cat <<'USAGE'
+用法:
+  bash scripts/verify.sh [--quick|-q]
+  bash scripts/verify.sh -h|--help
+
+  --quick, -q   跳过 UI 走查（Playwright 与声明了 e2e 的 verify.d 钩子）。
+                只用于迭代；不能当作「已完成」的证据。
+                也可用环境变量 SSTACK_VERIFY_QUICK=1。
+
+钩子退出码:
+  0     通过
+  78    跳过（可用 SSTACK_HOOK_SKIP 覆盖）。若该钩子满足一项必跑检查
+        （.sstack/require-e2e 或 .sstack/require-tlc），跳过算失败。
+  其他  失败，整个 verify 失败。
+USAGE
+}
+
+if [ "${SSTACK_VERIFY_QUICK:-0}" = 1 ]; then
+  QUICK=1
+fi
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --quick|-q)
+      QUICK=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      printf 'error: unknown option %s (see --help)\n' "$1" >&2
+      exit 2
+      ;;
+    *)
+      printf 'error: unexpected argument %s (see --help)\n' "$1" >&2
+      exit 2
+      ;;
+  esac
+done
 
 passed=0
 skipped=0
@@ -141,8 +203,99 @@ file_mentions() {
   return 1
 }
 
+# --- Preset: only run language suites that belong to this project ---
+# .sstack/preset is written by sstack-init. If it is missing, infer a single
+# language from the same signals as init; if several match, run each match
+# (and still do not print skips for languages that are not present).
+PRESET=""
+if [ -f .sstack/preset ]; then
+  PRESET="$(tr -d '[:space:]' < .sstack/preset || true)"
+  PRESET="$(printf '%s' "$PRESET" | tr '[:upper:]' '[:lower:]')"
+fi
+if [ -z "$PRESET" ]; then
+  _signals=()
+  looks_like_js_project && _signals+=(typescript)
+  looks_like_python_project && _signals+=(python)
+  looks_like_java_project && _signals+=(java)
+  looks_like_go_project && _signals+=(go)
+  if [ "${#_signals[@]}" -eq 1 ]; then
+    PRESET="${_signals[0]}"
+  fi
+  unset _signals
+fi
+
+run_js=0
+run_py=0
+run_java=0
+run_go=0
+case "$PRESET" in
+  typescript|ts|js|node|frontend) run_js=1 ;;
+  python|py|python3) run_py=1 ;;
+  java|maven|gradle) run_java=1 ;;
+  go|golang) run_go=1 ;;
+  shell|sh|generic|other) ;;
+  *)
+    looks_like_js_project && run_js=1
+    looks_like_python_project && run_py=1
+    looks_like_java_project && run_java=1
+    looks_like_go_project && run_go=1
+    ;;
+esac
+
+# --- Hook discovery ---
+# A hook satisfies e2e or tlc when its name matches, or when it contains a
+# marker comment:  # sstack-satisfies: e2e
+hook_dir="scripts/verify.d"
+HOOKS=()
+if [ -d "$hook_dir" ]; then
+  while IFS= read -r hook; do
+    [ -n "$hook" ] || continue
+    HOOKS+=("$hook")
+  done < <(find "$hook_dir" -maxdepth 1 -type f ! -name '.*' ! -name '*.md' -perm -u+x | sort)
+fi
+
+hook_has_marker() {
+  local hook="$1" kind="$2"
+  grep -Eiq '^[[:space:]]*(#|//)[[:space:]]*sstack-satisfies:[[:space:]]*'"$kind"'([[:space:]]|$)' "$hook" 2>/dev/null
+}
+
+hook_satisfies_e2e() {
+  local hook="$1" base
+  base="$(basename "$hook")"
+  case "$base" in
+    e2e|e2e.*|e2e-*|*smoke*|*e2e*) return 0 ;;
+  esac
+  hook_has_marker "$hook" e2e
+}
+
+hook_satisfies_tlc() {
+  local hook="$1" base
+  base="$(basename "$hook")"
+  case "$base" in
+    tlc|tlc.*|tlc-*|tla|tla.*|tla-*|*tla*|*tlc*) return 0 ;;
+  esac
+  hook_has_marker "$hook" tlc || hook_has_marker "$hook" tla
+}
+
+has_e2e_hook=0
+for hook in "${HOOKS[@]+"${HOOKS[@]}"}"; do
+  [ -n "$hook" ] || continue
+  hook_satisfies_e2e "$hook" && has_e2e_hook=1
+done
+
+hook_is_required() {
+  local hook="$1"
+  if hook_satisfies_e2e "$hook" && require_e2e; then
+    return 0
+  fi
+  if hook_satisfies_tlc "$hook" && require_tlc; then
+    return 0
+  fi
+  return 1
+}
+
 # --- TypeScript / JavaScript ---
-if looks_like_js_project; then
+if [ "$run_js" -eq 1 ]; then
   if has_npm_script typecheck; then
     run_named "npm run typecheck" npm run typecheck
   elif [ -f tsconfig.json ] || [ -f tsconfig.strict.json ]; then
@@ -188,12 +341,10 @@ if looks_like_js_project; then
   else
     skip "test" "no usable npm test / vitest / jest setup (placeholder npm test is ignored)"
   fi
-else
-  skip "javascript" "no package.json"
 fi
 
 # --- Python ---
-if looks_like_python_project; then
+if [ "$run_py" -eq 1 ]; then
   if is_exec ruff; then
     run_named "ruff check" ruff check .
   else
@@ -224,13 +375,10 @@ if looks_like_python_project; then
   else
     skip "pytest" "pytest not installed"
   fi
-else
-  skip "python" "no pyproject.toml / requirements.txt / setup.py"
 fi
 
-
 # --- Java (Maven / Gradle) ---
-if looks_like_java_project; then
+if [ "$run_java" -eq 1 ]; then
   maven_cmd=""
   if [ -f pom.xml ]; then
     if [ -x ./mvnw ]; then
@@ -278,12 +426,10 @@ if looks_like_java_project; then
       skip "gradle" "found Gradle build file but gradlew/gradle is not available"
     fi
   fi
-else
-  skip "java" "no pom.xml or build.gradle(.kts)"
 fi
 
 # --- Go ---
-if looks_like_go_project; then
+if [ "$run_go" -eq 1 ]; then
   if ! is_exec go; then
     skip "go" "go toolchain is not installed"
   else
@@ -307,8 +453,6 @@ if looks_like_go_project; then
       skip "golangci-lint" "golangci-lint not installed"
     fi
   fi
-else
-  skip "go" "no go.mod"
 fi
 
 # --- Shell ---
@@ -342,15 +486,153 @@ fi
 # Optional (default, including yetone): skip if no specs or no TLC.
 # Required (poteto when .sstack/require-tlc is present): missing TLC, missing
 # specs, or a spec without a matching .cfg is a failure, not a skip.
+#
+# Config pairing: a .cfg in the same directory is bound to the longest .tla
+# stem that is a prefix of the cfg stem. Exact matches (Foo.cfg) and extra
+# configs (FooFull.cfg, Foo.full.cfg, Foo-full.cfg, Foo_full.cfg) are all
+# collected. Per-model flags come from a sidecar Foo.tlc-flags or
+# FooFull.tlc-flags (whitelist only: -deadlock, -workers, -dfid, -lncheck,
+# -coverage, -nowarning, -terse, -cleanup).
+# Every TLC run gets a temporary -metadir so states/ is not left in the repo.
 tla_files=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   tla_files+=("$f")
 done < <(find . \( -path './.git' -o -path './node_modules' -o -path './tools' \) -prune -o -name '*.tla' -type f -print 2>/dev/null | sort)
 
+cfg_stem_matches_spec() {
+  local cfg_stem="$1" spec_stem="$2"
+  case "$cfg_stem" in
+    "$spec_stem"|"$spec_stem".*|"$spec_stem"-*|"$spec_stem"_*) return 0 ;;
+  esac
+  case "$cfg_stem" in
+    "$spec_stem"[A-Z]*) return 0 ;;
+  esac
+  return 1
+}
+
+# Print "spec<TAB>cfg" lines for every bound config.
+list_tla_runs() {
+  local cfg cfg_dir cfg_stem
+  local spec spec_dir spec_stem
+  local best best_len len
+  while IFS= read -r cfg; do
+    [ -n "$cfg" ] || continue
+    cfg_dir="$(dirname "$cfg")"
+    cfg_stem="$(basename "$cfg" .cfg)"
+    best=""
+    best_len=0
+    for spec in "${tla_files[@]}"; do
+      spec_dir="$(dirname "$spec")"
+      [ "$spec_dir" = "$cfg_dir" ] || continue
+      spec_stem="$(basename "$spec" .tla)"
+      if cfg_stem_matches_spec "$cfg_stem" "$spec_stem"; then
+        len=${#spec_stem}
+        if [ "$len" -gt "$best_len" ]; then
+          best="$spec"
+          best_len=$len
+        fi
+      fi
+    done
+    if [ -n "$best" ]; then
+      printf '%s\t%s\n' "$best" "$cfg"
+    fi
+  done < <(find . \( -path './.git' -o -path './node_modules' -o -path './tools' \) -prune -o -name '*.cfg' -type f -print 2>/dev/null | sort)
+}
+
+# Validate and print whitespace-separated extra TLC flags from a sidecar file.
+# Prints nothing (and returns 0) if the file is missing. Returns 1 on a bad token.
+read_tlc_flags() {
+  local file="$1"
+  [ -f "$file" ] || return 0
+  local raw word expect=""
+  raw="$(sed -e 's/#.*//' -e 's/[[:space:]]\+/ /g' "$file" | tr '\n' ' ')"
+  # shellcheck disable=SC2086
+  set -- $raw
+  for word in "$@"; do
+    [ -n "$word" ] || continue
+    if [ -n "$expect" ]; then
+      case "$expect" in
+        workers)
+          case "$word" in
+            auto|[0-9]|[0-9][0-9]|[0-9][0-9][0-9]) printf '%s ' "$word" ;;
+            *) printf 'invalid value in %s: %s (expected workers count or auto)\n' "$file" "$word" >&2; return 1 ;;
+          esac
+          ;;
+        dfid)
+          case "$word" in
+            [0-9]|[0-9][0-9]|[0-9][0-9][0-9]) printf '%s ' "$word" ;;
+            *) printf 'invalid value in %s: %s (expected integer)\n' "$file" "$word" >&2; return 1 ;;
+          esac
+          ;;
+        lncheck)
+          case "$word" in
+            final|full) printf '%s ' "$word" ;;
+            *) printf 'invalid value in %s: %s (expected final or full)\n' "$file" "$word" >&2; return 1 ;;
+          esac
+          ;;
+      esac
+      expect=""
+      continue
+    fi
+    case "$word" in
+      -deadlock|-nowarning|-terse|-coverage|-cleanup)
+        printf '%s ' "$word"
+        ;;
+      -workers) printf '%s ' "$word"; expect=workers ;;
+      -dfid) printf '%s ' "$word"; expect=dfid ;;
+      -lncheck) printf '%s ' "$word"; expect=lncheck ;;
+      *)
+        printf 'unsupported flag in %s: %s\n' "$file" "$word" >&2
+        printf 'allowed: -deadlock -nowarning -terse -coverage -cleanup -workers N|auto -dfid N -lncheck final|full\n' >&2
+        return 1
+        ;;
+    esac
+  done
+  if [ -n "$expect" ]; then
+    printf 'missing value after flag in %s\n' "$file" >&2
+    return 1
+  fi
+  return 0
+}
+
+flags_for_tla_run() {
+  local spec="$1" cfg="$2"
+  local flags="" candidate
+  for candidate in "${cfg%.cfg}.tlc-flags" "${spec%.tla}.tlc-flags"; do
+    [ -f "$candidate" ] || continue
+    if ! flags="$(read_tlc_flags "$candidate")"; then
+      return 1
+    fi
+    printf '%s' "$flags"
+    return 0
+  done
+  return 0
+}
+
+run_tlc_config() {
+  local spec="$1" cfg="$2"
+  local name flags metadir rc=0
+  name="tlc $(basename "$cfg")"
+  if ! flags="$(flags_for_tla_run "$spec" "$cfg")"; then
+    fail "$name"
+    printf 'rejected tlc-flags sidecar for %s\n' "$cfg"
+    return 1
+  fi
+  metadir="$(mktemp -d "${TMPDIR:-/tmp}/sstack-tlc.XXXXXX")"
+  # shellcheck disable=SC2086
+  if run_named "$name" "${tlc_words[@]}" -metadir "$metadir" $flags -config "$cfg" "$spec"; then
+    rc=0
+  else
+    rc=1
+  fi
+  rm -rf "$metadir"
+  return "$rc"
+}
+
 if require_tlc && [ "${#tla_files[@]}" -eq 0 ]; then
   fail "tla+"
-  printf 'required formal models (.sstack/require-tlc) but no .tla specs were found under spec/ or elsewhere\n'
+  printf 'required formal models (.sstack/require-tlc) but no .tla specs were found under spec/, specs/, or elsewhere\n'
 elif [ "${#tla_files[@]}" -eq 0 ]; then
   skip "tla+" "no .tla specs"
 else
@@ -358,16 +640,34 @@ else
   if tlc_line="$(find_tlc_invocation)"; then
     # shellcheck disable=SC2206
     tlc_words=($tlc_line)
+    tla_runs=()
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      tla_runs+=("$line")
+    done < <(list_tla_runs)
+    covered_specs=()
+    if [ "${#tla_runs[@]}" -gt 0 ]; then
+      for line in "${tla_runs[@]}"; do
+        spec="${line%%	*}"
+        cfg="${line#*	}"
+        covered_specs+=("$spec")
+        run_tlc_config "$spec" "$cfg" || true
+      done
+    fi
     for spec in "${tla_files[@]}"; do
-      cfg="${spec%.tla}.cfg"
-      name="tlc $(basename "$spec")"
-      if [ -f "$cfg" ]; then
-        run_named "$name" "${tlc_words[@]}" -config "$cfg" "$spec" || true
-      elif require_tlc; then
-        fail "$name"
-        printf '%s has no matching .cfg\n' "$spec"
-      else
-        skip "$name" "no matching .cfg"
+      spec_covered=0
+      for covered in "${covered_specs[@]+"${covered_specs[@]}"}"; do
+        [ "$covered" = "$spec" ] && spec_covered=1 && break
+      done
+      if [ "$spec_covered" -eq 0 ]; then
+        name="tlc $(basename "$spec")"
+        if require_tlc; then
+          fail "$name"
+          printf '%s has no matching .cfg (accepted names: %s.cfg, %sFull.cfg, %s.full.cfg, %s-full.cfg)\n' \
+            "$spec" "$(basename "$spec" .tla)" "$(basename "$spec" .tla)" "$(basename "$spec" .tla)" "$(basename "$spec" .tla)"
+        else
+          skip "$name" "no matching .cfg"
+        fi
       fi
     done
   elif require_tlc; then
@@ -383,16 +683,29 @@ fi
 # Required (poteto when .sstack/require-e2e is present): missing runner or
 # missing tests is a failure. The project should start its own app (for
 # example Playwright webServer) so a manually exported base URL is not required.
-has_e2e_config=0
+# A scripts/verify.d hook can satisfy this requirement (name matches *smoke*
+# / e2e*, or the file contains `# sstack-satisfies: e2e`) so a project can
+# keep its own walkthrough without forking verify.sh.
+# UI walkthroughs must build first or confirm the artifact is newer than
+# sources (see scripts/check-artifact-fresh.sh). --quick skips this section.
+has_playwright_config=0
 if [ -f playwright.config.ts ] || [ -f playwright.config.js ] || [ -d e2e ]; then
-  has_e2e_config=1
+  has_playwright_config=1
 fi
 
-if require_e2e && [ "$has_e2e_config" -eq 0 ]; then
+if [ "$QUICK" -eq 1 ]; then
+  if [ "$has_playwright_config" -eq 1 ] || [ "$has_e2e_hook" -eq 1 ] || require_e2e; then
+    skip "e2e" "--quick / SSTACK_VERIFY_QUICK skips UI walkthroughs; not evidence of completion"
+  fi
+elif require_e2e && [ "$has_playwright_config" -eq 0 ] && [ "$has_e2e_hook" -eq 0 ]; then
   fail "e2e"
-  printf 'required UI verification (.sstack/require-e2e) but no playwright config or e2e/ directory was found\n'
-elif [ "$has_e2e_config" -eq 0 ]; then
-  skip "playwright" "no playwright config or e2e/ directory"
+  printf 'required UI verification (.sstack/require-e2e) but no playwright config, e2e/ directory, or e2e-satisfying scripts/verify.d hook was found\n'
+elif [ "$has_playwright_config" -eq 0 ]; then
+  if [ "$has_e2e_hook" -eq 1 ]; then
+    : # satisfied by a hook; the hook section will run it
+  else
+    skip "playwright" "no playwright config, e2e/ directory, or e2e-satisfying verify.d hook"
+  fi
 else
   pw_cmd=""
   if [ -x node_modules/.bin/playwright ]; then
@@ -401,9 +714,11 @@ else
     pw_cmd="playwright"
   fi
   if [ -z "$pw_cmd" ]; then
-    if require_e2e; then
+    if require_e2e && [ "$has_e2e_hook" -eq 0 ]; then
       fail "playwright"
-      printf 'required UI verification but playwright is not installed\n'
+      printf 'required UI verification but playwright is not installed (and no e2e-satisfying verify.d hook is present)\n'
+    elif require_e2e && [ "$has_e2e_hook" -eq 1 ]; then
+      skip "playwright" "playwright is not installed; e2e will be provided by a verify.d hook"
     else
       skip "playwright" "playwright is not installed"
     fi
@@ -417,21 +732,64 @@ else
 fi
 
 # --- Extension hooks ---
-hook_dir="scripts/verify.d"
+run_hook() {
+  local hook="$1"
+  local name
+  name="hook $(basename "$hook")"
+  if [ "$QUICK" -eq 1 ] && hook_satisfies_e2e "$hook"; then
+    # Already announced a combined e2e skip above; still count this hook as skipped
+    # only if we did not already skip the whole e2e section for this hook? Count it
+    # so the summary reflects that the hook did not run. Keep a single skip if
+    # possible: skip per hook so the name is visible.
+    skip "$name" "--quick skips UI walkthrough hooks"
+    return 0
+  fi
+  local log rc
+  log="$(mktemp)"
+  if "$hook" >"$log" 2>&1; then
+    rc=0
+  else
+    rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    pass "$name"
+    rm -f "$log"
+    return 0
+  fi
+  if [ "$rc" -eq "$HOOK_SKIP" ]; then
+    if hook_is_required "$hook"; then
+      fail "$name"
+      printf 'hook exited %s (skip) but this check is required\n' "$HOOK_SKIP"
+      cat "$log"
+      rm -f "$log"
+      return 1
+    fi
+    skip "$name" "hook exited $HOOK_SKIP (skip)"
+    rm -f "$log"
+    return 0
+  fi
+  fail "$name"
+  cat "$log"
+  rm -f "$log"
+  return 1
+}
+
 if [ -d "$hook_dir" ]; then
-  hook_found=0
-  while IFS= read -r hook; do
-    [ -n "$hook" ] || continue
-    hook_found=1
-    run_named "hook $(basename "$hook")" "$hook" || true
-  done < <(find "$hook_dir" -maxdepth 1 -type f ! -name '.*' ! -name '*.md' -perm -u+x | sort)
-  if [ "$hook_found" -eq 0 ]; then
+  if [ "${#HOOKS[@]}" -eq 0 ]; then
     skip "verify.d" "no executable hooks"
+  else
+    for hook in "${HOOKS[@]}"; do
+      run_hook "$hook" || true
+    done
   fi
 fi
 
 echo
-echo "verify summary: passed=$passed skipped=$skipped failed=$failed"
+if [ "$QUICK" -eq 1 ]; then
+  echo "verify summary: passed=$passed skipped=$skipped failed=$failed (quick; UI walkthroughs were skipped)"
+else
+  echo "verify summary: passed=$passed skipped=$skipped failed=$failed"
+fi
 if [ "$failed" -gt 0 ]; then
   printf '  failed steps: %s\n' "${failures[*]}"
   exit 1

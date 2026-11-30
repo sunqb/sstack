@@ -135,9 +135,9 @@ agent 会自己探测技术栈、调用安装器、按代码库写出真实的 `
 人类日常不需要调用这些命令。它们是给 agent 用的：
 
 - `bin/sstack-install-skills`：把顶层技能（含 `sstack`、`sstack-prompt`）和 flow 技能装进本机 agent 的发现目录（含 OpenCode）。插件或 `npx skills add` 已能发现技能时不必再跑。
-- `bin/sstack-init`：把某一套 flow 的模板装进目标项目，不覆盖已有文件。必须显式指定 `--flow poteto|yetone`。`--preset` 可省略并由自动检测决定（`package.json` → typescript；`pyproject.toml` / `requirements.txt` 等 → python；`pom.xml` / `build.gradle(.kts)` → java；`go.mod` → go；否则 shell；多种信号同时出现则报错）。`--with tla,e2e` 仍可用于手工或 yetone 侧拷贝示例；**poteto adopt 必须忽略它**，改由技能判定是否写 TLA+ 或 UI 走查。
+- `bin/sstack-init`：把某一套 flow 的模板装进目标项目，不覆盖已有文件，也不复制与已有配置同类的文件（例如已有 `eslint.config.js` 时不会再放 `eslint.config.mjs`）。技能以 symlink 接入，并带上 `/sstack-prompt`。必须显式指定 `--flow poteto|yetone`。`--preset` 可省略并由自动检测决定（`package.json` → typescript；`pyproject.toml` / `requirements.txt` 等 → python；`pom.xml` / `build.gradle(.kts)` → java；`go.mod` → go；否则 shell；多种信号同时出现则报错），选定结果写入 `.sstack/preset`。`--with tla,e2e` 仍可用于手工或 yetone 侧拷贝示例；**poteto adopt 必须忽略它**，改由技能判定是否写 TLA+ 或 UI 走查。已有项目先记 verify 基线，不要借机大修。
 - `bin/sstack-install-tlc`：给项目安装 JDK（如缺）和 TLC（`tla2tools.jar` + `tools/tlc`）。poteto 在判定需要形式化模型时调用。
-- 项目里的 `scripts/verify.sh`：唯一验收入口。默认情况下工具缺失则跳过；已启用的步骤失败则整体失败。若存在 `.sstack/require-tlc` 或 `.sstack/require-e2e`，对应步骤改为必跑，缺工具即失败。
+- 项目里的 `scripts/verify.sh`：唯一验收入口。按 `.sstack/preset` 只跑相关语言检查。默认情况下工具缺失则跳过；已启用的步骤失败则整体失败。若存在 `.sstack/require-tlc` 或 `.sstack/require-e2e`，对应步骤改为必跑，缺工具即失败。TLA+ 支持一个模型多份 cfg 和 `*.tlc-flags`，并用临时 `-metadir`。UI 走查可通过 `scripts/verify.d` 钩子满足（不必分叉 verify.sh），走查前必须先构建或确认产物新于源码。钩子退出码 78 表示跳过，必跑模式下算失败。`--quick` 跳过走查，只用于迭代；完整运行较久时请在后台跑、日志落盘。
 
 ## 仓库结构
 

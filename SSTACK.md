@@ -30,7 +30,7 @@ sstack 有两套**互不混用**的方法论：
 Skill 本质上是保存下来的提示词。用 sstack 接管一个项目，或在已接入的项目里日常使用时，不要一上来堆满规则、模板检查或还没在这个仓库见过的禁令。
 
 1. 先从现状把检查跑起来。`sstack-init` 只装入所选 flow 的起点文件；接着跑仓库里已经在用的测试 / lint，以及新装上的 `scripts/verify.sh`。先观察 agent 反复翻车的模式，再决定要不要加规则。
-2. 同一个错误重复出现时，再固化：
+2. 同一个错误重复出现时，再固化。这里不限于用户纠正：agent 自己反复踩到的错也要写成检查或错题本条目，不必等用户再说一次。
    - poteto：按 `sstack-poteto-correct` 写成 lint、测试或类型规则，并在 `docs/corrections.md` 留一行对照。
    - yetone：按 `sstack-yetone-lesson` 写入 `LESSONS.md`；满 3 个不同日期再升格到 `docs/code-standards.md`。
 3. 更好的做法是写规则脚本，或调整代码结构，让这类错误根本不可能发生。不要只往 `AGENTS.md` 里再加一段提醒。
@@ -39,8 +39,11 @@ Skill 本质上是保存下来的提示词。用 sstack 接管一个项目，或
 
 助手脚本（由你来调用，不是给人类的日常手续）：
 
-- `$SSTACK_ROOT/bin/sstack-init`：把所选 flow 的模板装进当前项目，不覆盖已有文件
+- `$SSTACK_ROOT/bin/sstack-init`：把所选 flow 的模板装进当前项目，不覆盖已有文件，也不复制与已有配置同类的文件（例如已有 `eslint.config.js` 时不会再放一份 `eslint.config.mjs`）。技能以 symlink 接入（含 `/sstack-prompt`），并写入 `.sstack/flow` 与 `.sstack/preset`。已有项目先记 verify 基线，不要借机大修。
 - `$SSTACK_ROOT/bin/sstack-install-skills`：把技能安装到本机 agent 的发现目录，便于以后自动加载
 - `$SSTACK_ROOT/bin/sstack-install-tlc`：给当前项目安装 JDK（如缺；系统包管理器失败时下载便携 Temurin 到 `~/.sstack/tools/jdk`）和 `tla2tools.jar`，供 poteto 在判定需要形式化模型时调用
 
 不要混装两套 flow。项目里若已有 `.sstack/flow`，遵守它；与用户指定的不一致时先说明再停，不要擅自改。
+
+项目里的 `scripts/verify.sh` 是唯一验收入口。它按 `.sstack/preset` 只跑相关语言检查；TLA+ 支持一个模型多份 cfg 和 `*.tlc-flags`，并用临时 `-metadir`。UI 走查可通过 Playwright 或 `scripts/verify.d` 钩子满足 `.sstack/require-e2e`；走查前必须先构建或确认产物新于源码。钩子用退出码 78 表示跳过，必跑模式下算失败。完整 verify 较久时在后台跑、日志落盘。`--quick` 只用于迭代，不能当作完成的证据。
+

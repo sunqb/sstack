@@ -31,7 +31,7 @@ description: Agent-first sstack workflows (poteto or yetone) and the shared /sst
 - `/sstack` 或「用 sstack 接管」且未指定 flow：
   - 项目已有 `.sstack/flow` → 按该文件走对应 flow（已接入则不要重新 init，除非用户明确要求重新接管）
   - 没有 `.sstack/flow` → 停下来只问选 poteto 还是 yetone，不要猜测，不要两套一起装
-- poteto 项目中的纠正、别再这样、你写错了 → `sstack-poteto-correct`
+- poteto 项目中的纠正、别再这样、你写错了，或你自己反复踩到同一个错 → `sstack-poteto-correct`
 - yetone 项目中记一条教训 → `sstack-yetone-lesson`
 - yetone 定期复盘 → `sstack-yetone-retro`
 - 验证、给证据、跑检查 → 该 flow 的 verify 技能
@@ -48,7 +48,7 @@ description: Agent-first sstack workflows (poteto or yetone) and the shared /sst
 Skill 本质上是保存下来的提示词。用 sstack 接管项目时，不要一上来堆满规则、模板检查或还没在这个仓库见过的禁令。
 
 1. 先从现状把检查跑起来：执行 `sstack-init` 之后，优先跑仓库里已有的测试 / lint，以及新装上的 `scripts/verify.sh`。观察 agent 反复翻车的模式。
-2. 同一个错误重复出现时，再固化：
+2. 同一个错误重复出现时，再固化。这里不限于用户纠正：agent 自己反复踩到的错也要写成检查或错题本条目，不必等用户再说一次。
    - poteto：按 `sstack-poteto-correct` 写成 lint、测试或类型规则，并在 `docs/corrections.md` 留一行对照。
    - yetone：按 `sstack-yetone-lesson` 写入 `LESSONS.md`；满 3 个不同日期再升格到 `docs/code-standards.md`。
 3. 更好的做法是写规则脚本，或调整代码结构，让这类错误根本不可能发生。不要只往 `AGENTS.md` 里再加一段提醒。

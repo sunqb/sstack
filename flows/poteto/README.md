@@ -17,7 +17,7 @@
 - 禁止约 99% 的注释。把代码库当作花园来打理。
 - 一条 `scripts/verify.sh` 必须全绿，工作才算完成。构建通过不等于验证通过。
 
-本 flow 是通用工作流，不绑定任何具体产品或技术栈。语言配置通过 `sstack-init --preset` 安装。**不要用 `--with tla,e2e` 决定是否建模或做 UI 走查**：由 `sstack-poteto-adopt`（以及之后的 correct / garden）按技能里的标准自行判定、安装 TLC 或 Playwright，并接到 `verify`。判定需要建模时，规格放在 `spec/`，`.sstack/require-tlc` 让 TLC 成为必跑步骤；不需要时在 `AGENTS.md` 写一句原因，并在出现新的合格流程时重新判定。
+本 flow 是通用工作流，不绑定任何具体产品或技术栈。语言配置通过 `sstack-init --preset` 安装。**不要用 `--with tla,e2e` 决定是否建模或做 UI 走查**：由 `sstack-poteto-adopt`（以及之后的 correct / garden）按技能里的标准自行判定、安装 TLC 或 Playwright，并接到 `verify`。判定需要建模时，规格放在已有的 `spec/` 或 `specs/`（新建优先 `specs/`），`.sstack/require-tlc` 让 TLC 成为必跑步骤；不需要时在 `AGENTS.md` 写一句原因，并在出现新的合格流程时重新判定。
 
 ## 本 flow 会装入项目的文件
 

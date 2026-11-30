@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Copy one sstack flow plus optional language preset / add-ons into a project.
-# Never overwrites existing files. Methodology files of the two flows are never mixed.
+# Never overwrites existing files. Skips equivalent configs under a different filename
+# (for example eslint.config.mjs when eslint.config.js already exists).
+# Skills are symlinked (including /sstack-prompt) so they stay in sync with SSTACK_ROOT.
+# Methodology files of the two flows are never mixed.
 set -euo pipefail
 
 usage() {
@@ -181,8 +184,68 @@ fi
 
 created=0
 skipped=0
+updated=0
 CREATED_PATHS=()
 SKIPPED_PATHS=()
+UPDATED_PATHS=()
+
+# True if TARGET already has an ESLint config of any common name.
+target_has_eslint_config() {
+  local f
+  for f in eslint.config.js eslint.config.mjs eslint.config.cjs \
+           eslint.config.ts eslint.config.mts \
+           .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.yaml \
+           .eslintrc.yml .eslintrc.json; do
+    [ -f "$TARGET/$f" ] && return 0
+  done
+  return 1
+}
+
+target_has_tsconfig() {
+  local f
+  [ -f "$TARGET/tsconfig.json" ] && return 0
+  for f in "$TARGET"/tsconfig.*.json; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+
+# Skip installing a preset file when the project already has an equivalent
+# config under a different filename (copying would yield two ESLint configs,
+# or a redundant tsconfig.strict.json / example scripts file).
+# Sets equivalent_config_reason when returning 0.
+equivalent_config_reason=""
+should_skip_equivalent() {
+  local rel="$1"
+  equivalent_config_reason=""
+  case "$rel" in
+    eslint.config.js|eslint.config.mjs|eslint.config.cjs|eslint.config.ts|eslint.config.mts|eslint-rules/*)
+      if target_has_eslint_config; then
+        equivalent_config_reason="project already has an ESLint config"
+        return 0
+      fi
+      ;;
+    tsconfig.strict.json)
+      if target_has_tsconfig; then
+        equivalent_config_reason="project already has a tsconfig"
+        return 0
+      fi
+      ;;
+    package.scripts.example.json)
+      if [ -f "$TARGET/package.json" ]; then
+        equivalent_config_reason="project already has package.json; merge scripts from the sstack typescript preset if needed"
+        return 0
+      fi
+      ;;
+    pyproject.sstack.toml)
+      if [ -f "$TARGET/pyproject.toml" ]; then
+        equivalent_config_reason="project already has pyproject.toml; merge [tool.*] from the sstack python preset if needed"
+        return 0
+      fi
+      ;;
+  esac
+  return 1
+}
 
 # Copy $1 to $2 (absolute). Record paths relative to TARGET when possible.
 install_file() {
@@ -191,6 +254,12 @@ install_file() {
   case "$dest" in
     "$TARGET"/*) rel="${dest#"$TARGET"/}" ;;
   esac
+  if should_skip_equivalent "$rel"; then
+    printf 'skip: %s (%s)\n' "$rel" "$equivalent_config_reason"
+    skipped=$((skipped + 1))
+    SKIPPED_PATHS+=("$rel")
+    return 0
+  fi
   mkdir -p "$(dirname "$dest")"
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     printf 'skip: %s\n' "$rel"
@@ -219,6 +288,106 @@ install_tree() {
   done < <(find "$src_root" -type f ! -name '.gitkeep' | sort)
 }
 
+# Resolve $1 to a canonical directory path.
+canonical_dir() {
+  (cd -P "$1" && pwd)
+}
+
+# Symlink a skill directory into the project so it stays in sync with SSTACK_ROOT.
+# Retargets an existing sstack symlink. Does not overwrite a real copied directory.
+# Falls back to a copy if the filesystem cannot create symlinks.
+link_skill_dir() {
+  local src="$1" dest="$2"
+  local rel="$dest"
+  case "$dest" in
+    "$TARGET"/*) rel="${dest#"$TARGET"/}" ;;
+  esac
+  mkdir -p "$(dirname "$dest")"
+  if [ -L "$dest" ]; then
+    local current
+    current="$(readlink "$dest")"
+    case "$current" in
+      /*) ;;
+      *) current="$(cd "$(dirname "$dest")" && cd "$(dirname "$current")" && pwd)/$(basename "$current")" ;;
+    esac
+    if [ "$current" = "$src" ]; then
+      printf 'skip: %s (already linked)\n' "$rel"
+      skipped=$((skipped + 1))
+      SKIPPED_PATHS+=("$rel")
+      return 0
+    fi
+    ln -sfn "$src" "$dest"
+    printf 'update: %s -> %s\n' "$rel" "$src"
+    updated=$((updated + 1))
+    UPDATED_PATHS+=("$rel")
+    return 0
+  fi
+  if [ -e "$dest" ]; then
+    printf 'skip: %s (exists as a copy; delete it and re-run sstack-init to link upstream)\n' "$rel"
+    skipped=$((skipped + 1))
+    SKIPPED_PATHS+=("$rel")
+    return 0
+  fi
+  if ln -s "$src" "$dest" 2>/dev/null; then
+    printf 'create: %s -> %s\n' "$rel" "$src"
+    created=$((created + 1))
+    CREATED_PATHS+=("$rel")
+    return 0
+  fi
+  cp -a "$src" "$dest"
+  printf 'create: %s (copied; symlink failed — enable core.symlinks or rerun on a Unix filesystem)\n' "$rel"
+  created=$((created + 1))
+  CREATED_PATHS+=("$rel")
+}
+
+link_flow_and_shared_skills() {
+  local d name src
+  if [ -d "${FLOW_DIR}/skills" ]; then
+    for d in "${FLOW_DIR}/skills"/*; do
+      [ -d "$d" ] && [ -f "$d/SKILL.md" ] || continue
+      name="$(basename "$d")"
+      src="$(canonical_dir "$d")"
+      link_skill_dir "$src" "${TARGET}/.agents/skills/${name}"
+      link_skill_dir "$src" "${TARGET}/.claude/skills/${name}"
+    done
+  fi
+  for name in sstack sstack-prompt; do
+    if [ -f "${SSTACK_ROOT}/skills/${name}/SKILL.md" ]; then
+      src="$(canonical_dir "${SSTACK_ROOT}/skills/${name}")"
+      link_skill_dir "$src" "${TARGET}/.agents/skills/${name}"
+      link_skill_dir "$src" "${TARGET}/.claude/skills/${name}"
+    fi
+  done
+}
+
+# Record a single-line value under .sstack/, without changing a conflicting value.
+install_sstack_marker() {
+  local key="$1" value="$2"
+  local dest="${TARGET}/.sstack/${key}"
+  local rel=".sstack/${key}"
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    mkdir -p "${TARGET}/.sstack"
+    printf '%s\n' "$value" > "$dest"
+    printf 'create: %s\n' "$rel"
+    created=$((created + 1))
+    CREATED_PATHS+=("$rel")
+    return 0
+  fi
+  local existing
+  existing="$(tr -d '[:space:]' < "$dest" || true)"
+  if [ -n "$existing" ] && [ "$existing" != "$value" ]; then
+    if [ "$key" = flow ]; then
+      printf 'skip: %s（已记录为 %s，不会改成 %s；两种 flow 不可混用）\n' "$rel" "$existing" "$value"
+    else
+      printf 'skip: %s（已记录为 %s，不会改成 %s）\n' "$rel" "$existing" "$value"
+    fi
+  else
+    printf 'skip: %s\n' "$rel"
+  fi
+  skipped=$((skipped + 1))
+  SKIPPED_PATHS+=("$rel")
+}
+
 echo "sstack-init"
 echo "  flow:    $FLOW"
 echo "  preset:  $PRESET (${DETECTED:-explicit})"
@@ -233,22 +402,20 @@ echo
 # 1) methodology-neutral verify entrypoint
 install_file "${SSTACK_ROOT}/core/scripts/verify.sh" "${TARGET}/scripts/verify.sh"
 install_file "${SSTACK_ROOT}/core/scripts/verify.d/README.md" "${TARGET}/scripts/verify.d/README.md"
+if [ -f "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" ]; then
+  install_file "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" "${TARGET}/scripts/check-artifact-fresh.sh"
+fi
 
 # 2) selected flow only (never the other flow)
 install_tree "${FLOW_DIR}/templates" "$TARGET"
 if [ -d "${FLOW_DIR}/playbooks" ]; then
   install_tree "${FLOW_DIR}/playbooks" "${TARGET}/docs/sstack/playbooks"
 fi
-if [ -d "${FLOW_DIR}/skills" ]; then
-  # Project-local discovery dirs documented by Cursor/Codex/pi (.agents/skills)
-  # and Claude Code (.claude/skills). Only the selected flow is copied.
-  install_tree "${FLOW_DIR}/skills" "${TARGET}/.agents/skills"
-  install_tree "${FLOW_DIR}/skills" "${TARGET}/.claude/skills"
-fi
-if [ -f "${SSTACK_ROOT}/skills/sstack/SKILL.md" ]; then
-  install_file "${SSTACK_ROOT}/skills/sstack/SKILL.md" "${TARGET}/.agents/skills/sstack/SKILL.md"
-  install_file "${SSTACK_ROOT}/skills/sstack/SKILL.md" "${TARGET}/.claude/skills/sstack/SKILL.md"
-fi
+# Project-local discovery dirs documented by Cursor/Codex/pi (.agents/skills)
+# and Claude Code (.claude/skills). Link the selected flow plus the shared
+# /sstack and /sstack-prompt skills so they stay in sync with SSTACK_ROOT.
+# Methodology files of the two flows are never mixed.
+link_flow_and_shared_skills
 
 # 3) language preset
 install_tree "$PRESET_DIR" "$TARGET"
@@ -261,26 +428,12 @@ for addon in "${ADDONS[@]+"${ADDONS[@]}"}"; do
   install_tree "$addon_dir" "$TARGET"
 done
 
-# 5) record the chosen flow, without describing the other methodology
-if [ ! -e "${TARGET}/.sstack/flow" ]; then
-  mkdir -p "${TARGET}/.sstack"
-  printf '%s\n' "$FLOW" > "${TARGET}/.sstack/flow"
-  printf 'create: %s\n' ".sstack/flow"
-  created=$((created + 1))
-  CREATED_PATHS+=(".sstack/flow")
-else
-  existing="$(tr -d '[:space:]' < "${TARGET}/.sstack/flow" || true)"
-  if [ -n "$existing" ] && [ "$existing" != "$FLOW" ]; then
-    printf 'skip: .sstack/flow（已记录为 %s，不会改成 %s；两种 flow 不可混用）\n' "$existing" "$FLOW"
-  else
-    printf 'skip: .sstack/flow\n'
-  fi
-  skipped=$((skipped + 1))
-  SKIPPED_PATHS+=(".sstack/flow")
-fi
+# 5) record the chosen flow and preset, without describing the other methodology
+install_sstack_marker flow "$FLOW"
+install_sstack_marker preset "$PRESET"
 
 echo
-echo "done: created=$created skipped=$skipped"
+echo "done: created=$created updated=$updated skipped=$skipped"
 echo
 echo "接下来："
 echo "  1. 阅读 docs/sstack/playbooks/，按所选 flow 补全占位文档。"
@@ -296,11 +449,13 @@ case "$FLOW" in
 esac
 case "$PRESET" in
   typescript)
-    echo "  3. TypeScript preset 已放入 tsconfig.strict.json、eslint 示例与 package.scripts.example.json。"
-    echo "     请把脚本合并进现有 package.json，不要覆盖你自己的依赖声明。空项目可 extends tsconfig.strict.json。"
+    echo "  3. TypeScript preset：空项目会放入 tsconfig.strict.json、eslint 示例与 package.scripts.example.json。"
+    echo "     已有 eslint / tsconfig / package.json 时不会再复制一份同类配置。"
+    echo "     需要合并脚本时请参考 sstack 仓库 core/presets/typescript/，不要覆盖你自己的依赖声明。"
     ;;
   python)
-    echo "  3. Python preset 写在 pyproject.sstack.toml。空项目可改名为 pyproject.toml；已有项目请合并 [tool.ruff] / [tool.mypy] / [tool.pytest.ini_options] / [tool.pyright]。"
+    echo "  3. Python preset：空项目会放入 pyproject.sstack.toml，可改名为 pyproject.toml。"
+    echo "     已有 pyproject.toml 时不会再复制一份；需要时请从 sstack 仓库 core/presets/python/ 合并 [tool.*]。"
     ;;
   java)
     echo "  3. Java preset 提供 checkstyle.xml、Spotless 片段和 ArchUnit 边界测试示例。"
@@ -317,5 +472,6 @@ esac
 if [ "${#ADDONS[@]}" -gt 0 ]; then
   echo "  4. 已复制附加件：${ADDONS[*]}。按各目录 README 安装 TLC 或 Playwright 后再交给 verify。"
 fi
+echo "  技能已链接到 .agents/skills/ 与 .claude/skills/（含所选 flow、/sstack、/sstack-prompt）。"
 echo "  最后在项目根运行：bash scripts/verify.sh"
-echo "  全绿之前，不要把工作标成完成。"
+echo "  全绿之前，不要把工作标成完成。接管已有项目时，先记录 verify 基线，不要借机大修。"

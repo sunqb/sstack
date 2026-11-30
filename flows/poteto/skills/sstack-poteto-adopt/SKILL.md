@@ -7,6 +7,8 @@ description: 用 sstack 的 poteto 流程接管或接入当前项目。Use for /
 
 在当前工作目录（项目根）把 poteto flow 真正落地。你亲自做完，最后只向人类交付证据。
 
+不要在接管时预先堆满尚未在本仓库见过的规则或模板式检查。先把 init 后的 verify 和仓库已有检查跑起来；只有已经能从本仓库看出的重复错误，才写成检查并记入 `docs/corrections.md`。没有依据的示例规则不要留。更好的做法是改代码结构或写规则脚本，让该错误不可能再发生。
+
 ## 步骤
 
 1. 解析 SSTACK_ROOT（见 `$SSTACK_ROOT/SSTACK.md` 或本技能 symlink 的真实路径）。若项目已有 `.sstack/flow` 且不是 `poteto`，停下说明，不要混装。

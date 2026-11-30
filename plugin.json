@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sstack",
-  "version": "0.2.0",
-  "description": "Agent-first workflows to adopt any project with either the poteto or yetone method. Use /sstack, /sstack poteto, or /sstack yetone.",
+  "version": "0.2.1",
+  "description": "Agent-first workflows to adopt any project with either the poteto or yetone method. Use /sstack, /sstack poteto, /sstack yetone, or /sstack-prompt.",
   "author": {
     "name": "sunqb",
     "url": "https://github.com/sunqb"

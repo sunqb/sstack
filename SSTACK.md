@@ -9,6 +9,10 @@ sstack 有两套**互不混用**的方法论：
 - **poteto**：确定性检查优先。纠正必须变成 lint / 测试 / 类型规则，只在 `docs/corrections.md` 留一行对照。禁止创建 `LESSONS.md`。 是否写 TLA+、是否做 UI 走查，由 poteto 技能按书面标准判定，**不要**用 `--with tla,e2e`。
 - **yetone**：以 `LESSONS.md` 错题本为中枢（规则 + 原因 + 证据 + Seen 日期；满 3 个不同日期升格到 `docs/code-standards.md`）。不要改用 poteto 的 `corrections.md` 代替错题本。
 
+另外有一套与流程无关、两套 flow 共用的提示词技能：
+
+- `/sstack-prompt` 或「复述目标 / 改深提示词 / 采访我 / 专业词汇 / 更狠的目标」→ 立即执行 `skills/sstack-prompt/SKILL.md`。只打 `/sstack-prompt` 时，按当前对话判断手段，或先问用哪一种。
+
 人类的一句话或斜杠命令就是你的触发条件：
 
 - `/sstack poteto` 或「用 sstack 的 poteto 流程接管这个项目」→ 立即执行 `flows/poteto/skills/sstack-poteto-adopt/SKILL.md`
@@ -20,6 +24,18 @@ sstack 有两套**互不混用**的方法论：
 - 用户要定期打扫 poteto 项目 → `sstack-poteto-garden`
 
 若尚未安装技能，仍然读取本文件并按上述路径打开对应 `SKILL.md` 后执行，效果相同。
+
+## 接管与日常：先跑起来，再固化重复错误
+
+Skill 本质上是保存下来的提示词。用 sstack 接管一个项目，或在已接入的项目里日常使用时，不要一上来堆满规则、模板检查或还没在这个仓库见过的禁令。
+
+1. 先从现状把检查跑起来。`sstack-init` 只装入所选 flow 的起点文件；接着跑仓库里已经在用的测试 / lint，以及新装上的 `scripts/verify.sh`。先观察 agent 反复翻车的模式，再决定要不要加规则。
+2. 同一个错误重复出现时，再固化：
+   - poteto：按 `sstack-poteto-correct` 写成 lint、测试或类型规则，并在 `docs/corrections.md` 留一行对照。
+   - yetone：按 `sstack-yetone-lesson` 写入 `LESSONS.md`；满 3 个不同日期再升格到 `docs/code-standards.md`。
+3. 更好的做法是写规则脚本，或调整代码结构，让这类错误根本不可能发生。不要只往 `AGENTS.md` 里再加一段提醒。
+
+这不是叫你不要用 sstack，而是不要预先堆规则。没有从本仓库观察或证据里得来的示例规则，不要留在项目里。
 
 助手脚本（由你来调用，不是给人类的日常手续）：
 

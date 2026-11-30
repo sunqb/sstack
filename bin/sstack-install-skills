@@ -11,8 +11,8 @@ usage() {
   sstack-install-skills [--agent claude|cursor|pi|codex|opencode|all] [--flow poteto|yetone|all]
   sstack-install-skills -h|--help
 
-把 sstack 的技能以 symlink 安装到各编码 agent 会自动扫描的目录，之后可直接打 /sstack，
-或对 AI 说一句话。
+把 sstack 的技能以 symlink 安装到各编码 agent 会自动扫描的目录，之后可直接打 /sstack
+或 /sstack-prompt，或对 AI 说一句话。
 
   --agent  默认 all。各目标目录来自官方文档或 skills CLI 当前的全局目录，不是猜测：
            claude    ~/.claude/skills/             (Claude Code 个人技能)
@@ -21,7 +21,8 @@ usage() {
            codex     ~/.agents/skills/             (Codex 当前推荐位置)
                      同时再链到 ~/.codex/skills/（Codex 仍识别的旧路径）
            opencode  ~/.config/opencode/skills/    (OpenCode 全局技能)
-  --flow   默认 all。会安装顶层路由技能 sstack，以及所选 flow 的技能。
+  --flow   默认 all。会安装 skills/ 下的顶层技能（sstack、sstack-prompt 等），
+           以及所选 flow 的技能。指向 flows/ 的 symlink 会跳过，以免装两次。
            两种 flow 的技能名称不重叠，可以同时安装，执行时仍只走用户指定的那一套。
 
 也可用插件或 `npx skills add sunqb/sstack -g` 安装，不必再跑本脚本。
@@ -74,16 +75,37 @@ esac
 # Collect skill directories to install (absolute, canonical paths).
 # Always read flow skills from flows/*/skills/, not from skills/ symlinks,
 # so a second run cannot double-link or follow a broken checkout.
+# Also install other real top-level skills under skills/ (e.g. sstack-prompt).
+# Skip skills/* entries that are symlinks into flows/.
 SKILL_DIRS=()
-if [ -f "${SSTACK_ROOT}/skills/sstack/SKILL.md" ]; then
-  SKILL_DIRS+=("${SSTACK_ROOT}/skills/sstack")
-fi
+collect_toplevel_skills() {
+  local d real target
+  for d in "${SSTACK_ROOT}/skills"/*; do
+    [ -d "$d" ] || continue
+    if [ -L "$d" ]; then
+      # pwd without -P prints the logical path under skills/, so also
+      # inspect the link text and resolve the physical target.
+      target="$(readlink "$d")"
+      case "$target" in
+        *flows/*) continue ;;
+      esac
+      real="$(cd -P "$d" && pwd)"
+      case "$real" in
+        "${SSTACK_ROOT}/flows/"*) continue ;;
+      esac
+      [ -f "$real/SKILL.md" ] && SKILL_DIRS+=("$real")
+    else
+      [ -f "$d/SKILL.md" ] && SKILL_DIRS+=("$d")
+    fi
+  done
+}
 collect_flow_skills() {
   local flow="$1" d
   for d in "${SSTACK_ROOT}/flows/${flow}/skills"/*; do
     [ -d "$d" ] && [ -f "$d/SKILL.md" ] && SKILL_DIRS+=("$d")
   done
 }
+collect_toplevel_skills
 if [ "$FLOW" = all ]; then
   collect_flow_skills poteto
   collect_flow_skills yetone
@@ -184,11 +206,13 @@ done
 echo
 echo "done: created=$created updated=$updated skipped=$skipped warned=$warned"
 echo
-echo "之后可直接打 /sstack，或对 AI 说一句，例如："
+echo "之后可直接打 /sstack 或 /sstack-prompt，或对 AI 说一句，例如："
 echo "  /sstack poteto"
 echo "  /sstack yetone"
+echo "  /sstack-prompt"
 echo "  用 sstack 的 poteto 流程接管这个项目"
 echo "  用 sstack 的 yetone 流程接管这个项目"
 echo "Claude Code 若是以插件（不是 ~/.claude/skills）安装的，命令是 /sstack:sstack"
+echo "  和 /sstack:sstack-prompt"
 echo "若某个 agent 尚未安装技能，把这句话交给它："
 echo "  读 $SSTACK_ROOT/SSTACK.md，按 poteto 流程接管当前项目"

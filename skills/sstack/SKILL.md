@@ -1,11 +1,11 @@
 ---
 name: sstack
-description: Agent-first sstack workflows (poteto or yetone). Use for /sstack, /sstack poteto, /sstack yetone, or when the user says「用 sstack 接管这个项目」, mentions poteto/yetone 流程, or asks to adopt a project with sstack. Read SSTACK.md, route to the matching flow skill, and execute it yourself — do not hand commands back to the human.
+description: Agent-first sstack workflows (poteto or yetone) and the shared /sstack-prompt techniques. Use for /sstack, /sstack poteto, /sstack yetone, or when the user says「用 sstack 接管这个项目」, mentions poteto/yetone 流程, or asks to adopt a project with sstack. For restating goals, deepening a prompt, interviewing the user, teaching vocabulary, or fiercer goals, route to sstack-prompt. Read SSTACK.md, route to the matching skill, and execute it yourself — do not hand commands back to the human.
 ---
 
 # sstack
 
-这是 `/sstack` 的主入口。人类只指定流程（或继续使用已接入的流程）；探测、改文件、跑验证、收集证据都由你执行。
+这是 `/sstack` 的主入口。人类只指定流程（或继续使用已接入的流程）；探测、改文件、跑验证、收集证据都由你执行。提示词相关的请求改走 `/sstack-prompt`。
 
 ## 解析 SSTACK_ROOT
 
@@ -21,10 +21,11 @@ description: Agent-first sstack workflows (poteto or yetone). Use for /sstack, /
 
 ## 阅读与路由
 
-先阅读 `$SSTACK_ROOT/SSTACK.md`，再按用户的话选择**一个** flow，打开对应技能并完整执行。
+先阅读 `$SSTACK_ROOT/SSTACK.md`，再按用户的话选择**一个**技能，打开对应文件并完整执行。
 
 调用约定：
 
+- `/sstack-prompt`，`/sstack prompt`，或「复述目标」「改深提示词」「采访我」「专业词汇」「更狠的目标」「狂想级目标」→ `skills/sstack-prompt/SKILL.md`（与 flow 无关；按该技能选择手段）
 - `/sstack poteto`，或「用 sstack 的 poteto 流程接管 / 接入 / 落地」→ `flows/poteto/skills/sstack-poteto-adopt/SKILL.md`
 - `/sstack yetone`，或「用 sstack 的 yetone 流程接管 / 接入 / 落地」→ `flows/yetone/skills/sstack-yetone-adopt/SKILL.md`
 - `/sstack` 或「用 sstack 接管」且未指定 flow：
@@ -41,3 +42,15 @@ description: Agent-first sstack workflows (poteto or yetone). Use for /sstack, /
 两套 flow 隔离。不要同时写入 `docs/corrections.md` 和 `LESSONS.md` 来「各做一点」。
 
 你负责跑命令、改文件、收集证据。人类只看结果。
+
+## 接管与日常：先跑起来，再固化重复错误
+
+Skill 本质上是保存下来的提示词。用 sstack 接管项目时，不要一上来堆满规则、模板检查或还没在这个仓库见过的禁令。
+
+1. 先从现状把检查跑起来：执行 `sstack-init` 之后，优先跑仓库里已有的测试 / lint，以及新装上的 `scripts/verify.sh`。观察 agent 反复翻车的模式。
+2. 同一个错误重复出现时，再固化：
+   - poteto：按 `sstack-poteto-correct` 写成 lint、测试或类型规则，并在 `docs/corrections.md` 留一行对照。
+   - yetone：按 `sstack-yetone-lesson` 写入 `LESSONS.md`；满 3 个不同日期再升格到 `docs/code-standards.md`。
+3. 更好的做法是写规则脚本，或调整代码结构，让这类错误根本不可能发生。不要只往 `AGENTS.md` 里再加一段提醒。
+
+这不是叫你不要用 sstack，而是不要预先堆规则。没有依据的示例规则不要留在仓库里。

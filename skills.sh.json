@@ -7,8 +7,17 @@
   "groupings": [
     {
       "title": "Entry",
-      "description": "Route /sstack to the poteto or yetone flow.",
-      "skills": ["sstack"]
+      "description": "Route /sstack to the poteto or yetone flow. Prompt work goes to /sstack-prompt.",
+      "skills": [
+        "sstack"
+      ]
+    },
+    {
+      "title": "Prompt",
+      "description": "Flow-independent prompting techniques. Use /sstack-prompt to restate a goal, deepen a prompt, interview the user, or aim higher than a quick patch.",
+      "skills": [
+        "sstack-prompt"
+      ]
     },
     {
       "title": "poteto flow",

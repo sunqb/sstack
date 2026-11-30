@@ -7,6 +7,8 @@ description: 用 sstack 的 yetone 流程接管或接入当前项目。Use for /
 
 在当前项目根落地 yetone flow。你亲自做完，人类只审查证据。
 
+不要预先写满还没在本仓库出现过的规则。先跑现有 verify 和仓库已有检查，观察反复翻车的模式；重复出现的错误再按 `sstack-yetone-lesson` 记入 `LESSONS.md`。没有证据的条目不要编。更好的做法是改代码结构或写规则脚本，让该错误不可能再发生。
+
 ## 步骤
 
 1. 解析 SSTACK_ROOT。若 `.sstack/flow` 已存在且不是 `yetone`，停下说明，不要混装。

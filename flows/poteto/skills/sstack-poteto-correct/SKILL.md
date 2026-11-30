@@ -1,6 +1,6 @@
 ---
 name: sstack-poteto-correct
-description: 在 poteto 流程项目中，把用户对 agent 的纠正变成一条确定性检查（lint、测试、类型、边界规则或 TLA+ 模型），更新 docs/corrections.md，并重跑 verify。触及已建模流程或新增符合建模标准的流程时，先改/补 spec/ 再改代码，verify 必须跑 TLC。不要创建 LESSONS.md。
+description: 在 poteto 流程项目中，把用户对 agent 的纠正变成一条确定性检查（lint、测试、类型、边界规则或 TLA+ 模型），更新 docs/corrections.md，并重跑 verify。Use for /sstack-poteto-correct. 触及已建模流程或新增符合建模标准的流程时，先改/补 spec/ 再改代码，verify 必须跑 TLC。不要创建 LESSONS.md。
 ---
 
 # sstack-poteto-correct

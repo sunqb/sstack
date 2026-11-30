@@ -1,6 +1,6 @@
 ---
 name: sstack-poteto-adopt
-description: 用 sstack 的 poteto 流程接管或接入当前项目。在用户说「用 sstack 的 poteto 流程接管这个项目」、要落地 poteto、或把项目改成检查优先的工作流时使用。由 agent 执行 init、按标准判定并自行补上 TLA+ 或 UI 走查、改写文档并跑绿 verify；不要创建 LESSONS.md，不要使用 --with tla,e2e。
+description: 用 sstack 的 poteto 流程接管或接入当前项目。Use for /sstack poteto, /sstack-poteto-adopt, or when the user says「用 sstack 的 poteto 流程接管这个项目」、要落地 poteto、或把项目改成检查优先的工作流。由 agent 执行 init、按标准判定并自行补上 TLA+ 或 UI 走查、改写文档并跑绿 verify；不要创建 LESSONS.md，不要使用 --with tla,e2e。
 ---
 
 # sstack-poteto-adopt

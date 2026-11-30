@@ -1,0 +1,26 @@
+{
+  "name": "sunqb-sstack",
+  "description": "sstack agent workflows: adopt any project with the poteto or yetone method",
+  "owner": {
+    "name": "sunqb",
+    "url": "https://github.com/sunqb"
+  },
+  "plugins": [
+    {
+      "name": "sstack",
+      "source": "./",
+      "description": "Agent-first workflows to adopt any project with either the poteto or yetone method. Use /sstack, /sstack poteto, or /sstack yetone.",
+      "version": "0.2.0",
+      "homepage": "https://github.com/sunqb/sstack",
+      "repository": "https://github.com/sunqb/sstack",
+      "license": "MIT",
+      "keywords": [
+        "sstack",
+        "poteto",
+        "yetone",
+        "workflow",
+        "agent-skills"
+      ]
+    }
+  ]
+}

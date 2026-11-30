@@ -1,6 +1,6 @@
 ---
 name: sstack-poteto-verify
-description: 在 poteto 流程项目里跑 scripts/verify.sh，对照 docs/features.md 收集证据（测试输出、TLC 结果、截图、跳过原因）。若项目声明了形式化模型或 UI 走查，这些步骤必须实际跑过，不能 skip。
+description: 在 poteto 流程项目里跑 scripts/verify.sh，对照 docs/features.md 收集证据（测试输出、TLC 结果、截图、跳过原因）。Use for /sstack-poteto-verify. 若项目声明了形式化模型或 UI 走查，这些步骤必须实际跑过，不能 skip。
 ---
 
 # sstack-poteto-verify

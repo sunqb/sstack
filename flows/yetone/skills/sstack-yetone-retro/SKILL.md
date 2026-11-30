@@ -1,6 +1,6 @@
 ---
 name: sstack-yetone-retro
-description: 在 yetone 流程项目里做定期复盘：查看近期提交，找出又修了一遍、不该合并、验证太薄的事项，按格式写入 LESSONS.md，并在达到门槛时升格。用户说复盘、夜间审查、清错题本时使用。
+description: 在 yetone 流程项目里做定期复盘：查看近期提交，找出又修了一遍、不该合并、验证太薄的事项，按格式写入 LESSONS.md，并在达到门槛时升格。Use for /sstack-yetone-retro. 用户说复盘、夜间审查、清错题本时使用。
 ---
 
 # sstack-yetone-retro

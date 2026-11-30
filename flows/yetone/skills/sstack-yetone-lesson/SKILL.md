@@ -1,6 +1,6 @@
 ---
 name: sstack-yetone-lesson
-description: 在 yetone 流程项目里把一条教训写入或更新 LESSONS.md（规则 + 原因 + 证据 + Seen 日期）。同一条在 3 个或更多个不同日期被看到时升格到 docs/code-standards.md。用户纠正你、或发现重复错误时使用。
+description: 在 yetone 流程项目里把一条教训写入或更新 LESSONS.md（规则 + 原因 + 证据 + Seen 日期）。Use for /sstack-yetone-lesson. 同一条在 3 个或更多个不同日期被看到时升格到 docs/code-standards.md。用户纠正你、或发现重复错误时使用。
 ---
 
 # sstack-yetone-lesson

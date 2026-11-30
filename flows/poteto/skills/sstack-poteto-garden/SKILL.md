@@ -1,6 +1,6 @@
 ---
 name: sstack-poteto-garden
-description: 在 poteto 流程项目里做定期打扫：对照功能地图与 corrections.md 检查漂移，审查是否出现新的需建模流程，清理失效检查，并跑绿 verify。触及已建模流程或新增符合标准的流程时，先改/补 spec/ 再改代码，verify 必须跑 TLC。
+description: 在 poteto 流程项目里做定期打扫：对照功能地图与 corrections.md 检查漂移，审查是否出现新的需建模流程，清理失效检查，并跑绿 verify。Use for /sstack-poteto-garden. 触及已建模流程或新增符合标准的流程时，先改/补 spec/ 再改代码，verify 必须跑 TLC。
 ---
 
 # sstack-poteto-garden

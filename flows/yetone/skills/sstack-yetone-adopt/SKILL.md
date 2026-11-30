@@ -1,6 +1,6 @@
 ---
 name: sstack-yetone-adopt
-description: 用 sstack 的 yetone 流程接管或接入当前项目。在用户说「用 sstack 的 yetone 流程接管这个项目」或要落地 LESSONS.md 错题本工作流时使用。由 agent 执行 init、按代码库写真实文档并跑验证；不要改用 poteto 的 corrections.md。
+description: 用 sstack 的 yetone 流程接管或接入当前项目。Use for /sstack yetone, /sstack-yetone-adopt, or when the user says「用 sstack 的 yetone 流程接管这个项目」或要落地 LESSONS.md 错题本工作流。由 agent 执行 init、按代码库写真实文档并跑验证；不要改用 poteto 的 corrections.md。
 ---
 
 # sstack-yetone-adopt

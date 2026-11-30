@@ -1,6 +1,6 @@
 ---
 name: sstack-yetone-verify
-description: 在 yetone 流程项目里跑 scripts/verify.sh，并核对是否在真实环境做过验证、提交说明是否写清跑了什么。用户要求验证、证明已修好、或准备合并时使用。
+description: 在 yetone 流程项目里跑 scripts/verify.sh，并核对是否在真实环境做过验证、提交说明是否写清跑了什么。Use for /sstack-yetone-verify. 用户要求验证、证明已修好、或准备合并时使用。
 ---
 
 # sstack-yetone-verify

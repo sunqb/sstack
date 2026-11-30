@@ -1,0 +1,34 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "paths": [
+    "./flows/poteto/skills",
+    "./flows/yetone/skills"
+  ],
+  "groupings": [
+    {
+      "title": "Entry",
+      "description": "Route /sstack to the poteto or yetone flow.",
+      "skills": ["sstack"]
+    },
+    {
+      "title": "poteto flow",
+      "description": "Check-first workflow. Corrections become tests or lints. Do not create LESSONS.md.",
+      "skills": [
+        "sstack-poteto-adopt",
+        "sstack-poteto-correct",
+        "sstack-poteto-verify",
+        "sstack-poteto-garden"
+      ]
+    },
+    {
+      "title": "yetone flow",
+      "description": "LESSONS.md-centric workflow. Do not use poteto corrections.md.",
+      "skills": [
+        "sstack-yetone-adopt",
+        "sstack-yetone-lesson",
+        "sstack-yetone-verify",
+        "sstack-yetone-retro"
+      ]
+    }
+  ]
+}

@@ -8,13 +8,15 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 用法:
-  sstack-install-skills [--agent claude|cursor|pi|codex|opencode|all] [--flow poteto|yetone|all]
+  sstack-install-skills [--agent antigravity|claude|cursor|pi|codex|opencode|all] [--flow poteto|yetone|sunqb|all]
   sstack-install-skills -h|--help
 
 把 sstack 的技能以 symlink 安装到各编码 agent 会自动扫描的目录，之后可直接打 /sstack
 或 /sstack-prompt，或对 AI 说一句话。
 
   --agent  默认 all。各目标目录来自官方文档或 skills CLI 当前的全局目录，不是猜测：
+           antigravity ~/.gemini/config/skills/       (Antigravity 当前个人技能)
+                     ~/.gemini/antigravity/skills/  (旧版 IDE 仍识别的路径)
            claude    ~/.claude/skills/             (Claude Code 个人技能)
            cursor    ~/.cursor/skills/             (Cursor 用户级技能)
            pi        ~/.pi/agent/skills/           (pi 文档: docs/skills.md)
@@ -23,7 +25,7 @@ usage() {
            opencode  ~/.config/opencode/skills/    (OpenCode 全局技能)
   --flow   默认 all。会安装 skills/ 下的顶层技能（sstack、sstack-prompt 等），
            以及所选 flow 的技能。指向 flows/ 的 symlink 会跳过，以免装两次。
-           两种 flow 的技能名称不重叠，可以同时安装，执行时仍只走用户指定的那一套。
+           各套 flow 的技能名称不重叠，可以同时安装，执行时仍只走用户指定的那一套。
 
 也可用插件或 `npx skills add sunqb/sstack -g` 安装，不必再跑本脚本。
 USAGE
@@ -64,12 +66,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$AGENT" in
-  claude|cursor|pi|codex|opencode|all) ;;
-  *) die "未知 --agent：$AGENT（可选：claude, cursor, pi, codex, opencode, all）" ;;
+  antigravity|claude|cursor|pi|codex|opencode|all) ;;
+  *) die "未知 --agent：${AGENT}（可选：antigravity, claude, cursor, pi, codex, opencode, all）" ;;
 esac
 case "$FLOW" in
-  poteto|yetone|all) ;;
-  *) die "未知 --flow：$FLOW（可选：poteto, yetone, all）" ;;
+  poteto|yetone|sunqb|all) ;;
+  *) die "未知 --flow：${FLOW}（可选：poteto, yetone, sunqb, all）" ;;
 esac
 
 # Collect skill directories to install (absolute, canonical paths).
@@ -109,6 +111,7 @@ collect_toplevel_skills
 if [ "$FLOW" = all ]; then
   collect_flow_skills poteto
   collect_flow_skills yetone
+  collect_flow_skills sunqb
 else
   collect_flow_skills "$FLOW"
 fi
@@ -128,13 +131,20 @@ add_dest() {
 HOME_DIR="${HOME:-}"
 [ -n "$HOME_DIR" ] || die "HOME 未设置"
 
-# Paths documented by each vendor (checked 2026-11):
+# Paths documented by each vendor (checked 2026-12):
+# Antigravity: ~/.gemini/config/skills/<name>/SKILL.md (current)
+#              ~/.gemini/antigravity/skills/<name>/SKILL.md (legacy IDE)
+#              https://antigravity.google/docs/skills
 # Claude Code: ~/.claude/skills/<name>/SKILL.md
 # Cursor:      ~/.cursor/skills/<name>/SKILL.md
 # pi:          ~/.pi/agent/skills/<name>/SKILL.md (also reads ~/.agents/skills/)
 # Codex:       ~/.agents/skills (current); ~/.codex/skills still loaded as legacy
 # OpenCode:    ~/.config/opencode/skills/<name>/SKILL.md
 #   (skills CLI global path; see https://github.com/vercel-labs/skills/blob/main/docs/agents.md)
+if [ "$AGENT" = antigravity ] || [ "$AGENT" = all ]; then
+  add_dest "${HOME_DIR}/.gemini/config/skills"
+  add_dest "${HOME_DIR}/.gemini/antigravity/skills"
+fi
 if [ "$AGENT" = claude ] || [ "$AGENT" = all ]; then
   add_dest "${HOME_DIR}/.claude/skills"
 fi
@@ -157,6 +167,21 @@ skipped=0
 updated=0
 warned=0
 
+is_sstack_skill_dir() {
+  local candidate="$1" root
+  [ -d "$candidate" ] && [ -f "$candidate/SKILL.md" ] || return 1
+  case "$candidate" in
+    */flows/poteto/skills/*|*/flows/yetone/skills/*|*/flows/sunqb/skills/*)
+      root="${candidate%%/flows/*}"
+      ;;
+    */skills/*)
+      root="${candidate%%/skills/*}"
+      ;;
+    *) return 1 ;;
+  esac
+  [ -f "$root/SSTACK.md" ] && [ -f "$root/bin/sstack-init" ]
+}
+
 link_one() {
   local src="$1" dest_root="$2"
   local name dest
@@ -168,16 +193,25 @@ link_one() {
     current="$(readlink "$dest")"
     case "$current" in
       /*) ;;
-      *) current="$(cd "$dest_root" && cd "$(dirname "$current")" && pwd)/$(basename "$current")" ;;
+      *) current="$(cd "$dest_root" && pwd)/${current}" ;;
     esac
+    if [ -d "$current" ]; then
+      current="$(cd -P "$current" && pwd)"
+    fi
     if [ "$current" = "$src" ]; then
       printf 'skip: %s (already linked)\n' "$dest"
       skipped=$((skipped + 1))
       return 0
     fi
-    ln -sfn "$src" "$dest"
-    printf 'update: %s -> %s\n' "$dest" "$src"
-    updated=$((updated + 1))
+    if is_sstack_skill_dir "$current"; then
+      ln -sfn "$src" "$dest"
+      printf 'update: %s -> %s\n' "$dest" "$src"
+      updated=$((updated + 1))
+    else
+      printf 'warn: %s 是指向其他目录的 symlink，已跳过以免覆盖\n' "$dest"
+      warned=$((warned + 1))
+      skipped=$((skipped + 1))
+    fi
     return 0
   fi
   if [ -e "$dest" ]; then
@@ -209,10 +243,16 @@ echo
 echo "之后可直接打 /sstack 或 /sstack-prompt，或对 AI 说一句，例如："
 echo "  /sstack poteto"
 echo "  /sstack yetone"
+echo "  /sstack sunqb"
 echo "  /sstack-prompt"
 echo "  用 sstack 的 poteto 流程接管这个项目"
 echo "  用 sstack 的 yetone 流程接管这个项目"
+echo "  用 sstack 的 sunqb 流程接管这个项目"
 echo "Claude Code 若是以插件（不是 ~/.claude/skills）安装的，命令是 /sstack:sstack"
 echo "  和 /sstack:sstack-prompt"
 echo "若某个 agent 尚未安装技能，把这句话交给它："
-echo "  读 $SSTACK_ROOT/SSTACK.md，按 poteto 流程接管当前项目"
+if [ "$FLOW" = all ]; then
+  echo "  读 $SSTACK_ROOT/SSTACK.md，按 poteto、yetone 或 sunqb 之一接管当前项目"
+else
+  echo "  读 $SSTACK_ROOT/SSTACK.md，按 ${FLOW} 流程接管当前项目"
+fi

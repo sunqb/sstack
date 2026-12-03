@@ -3,25 +3,28 @@
 # Never overwrites existing files. Skips equivalent configs under a different filename
 # (for example eslint.config.mjs when eslint.config.js already exists).
 # Skills are symlinked (including /sstack-prompt) so they stay in sync with SSTACK_ROOT.
-# Methodology files of the two flows are never mixed.
+# Methodology files of different flows are never mixed.
 set -euo pipefail
 
 usage() {
   cat <<'USAGE'
 用法:
-  sstack-init [TARGET_DIR] --flow poteto|yetone [--preset typescript|python|java|go|shell] [--with tla,e2e]
+  sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset typescript|python|java|go|shell] [--with tla,e2e,sidecar]
+  sstack-init [TARGET_DIR] --flow sunqb [--agent auto|antigravity|claude|cursor|codex|all]
   sstack-init -h|--help
 
-必须显式指定 --flow。两种方法论互相隔离，没有默认值。
+必须显式指定 --flow。各套方法论互相隔离，没有默认值。
 
   poteto   确定性检查优先（类型 / lint / 测试），短 AGENTS.md，
            纠正写成检查而不是 LESSONS.md。
   yetone   以 LESSONS.md 错题本为核心，配合并行 loop、规则升格
            到 code-standards，以及真实环境验证。
+  sunqb    批判性定性、多角色隔离闸门、真实环境实测，
+           AGENTS.md 规则手册与 LESSONS.md 病历本即时双轨沉淀。
 
 选项:
   --preset  typescript | python | java | go | shell
-            未指定时按 TARGET 自动检测：
+            未指定时优先沿用 .sstack/preset，否则按 TARGET 自动检测：
               package.json                              → typescript
               pyproject.toml / requirements*.txt /
               setup.cfg / setup.py                      → python
@@ -29,9 +32,13 @@ usage() {
               go.mod                                    → go
               其他                                      → shell
             若同时出现两种或以上语言信号，则退出并要求显式指定。
-  --with    逗号分隔的可选附加件，默认不安装。目前支持: tla, e2e
-            这是给手工拷贝示例或 yetone 用的。poteto adopt 不要传这个开关，
-            改由技能判定是否写 TLA+ 或 UI 走查。
+  --agent   auto | antigravity | claude | cursor | codex | all
+            目前用于 sunqb 的项目原生适配；默认 auto。
+            auto 先沿用 .sstack/agent，再检测现有工具配置；
+            无信号使用 codex 通用层，多信号使用 all。
+  --with    逗号分隔的可选附加件，默认不安装。目前支持: tla, e2e, sidecar
+            tla/e2e 是共享示例；poteto adopt 不要传这个开关，由技能判定。
+            sidecar 仅用于 sunqb，只安装显式扫描/通知模板，不创建定时器。
 USAGE
 }
 
@@ -52,6 +59,8 @@ SSTACK_ROOT="$(cd "${BIN_DIR}/.." && pwd)"
 FLOW=""
 PRESET=""
 WITH_RAW=""
+AGENT="auto"
+AGENT_EXPLICIT=0
 TARGET=""
 HELP=0
 
@@ -62,8 +71,14 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --flow)
-      [ "$#" -ge 2 ] || die "--flow 需要一个参数：poteto 或 yetone"
+      [ "$#" -ge 2 ] || die "--flow 需要一个参数：poteto、yetone 或 sunqb"
       FLOW="$2"
+      shift 2
+      ;;
+    --agent)
+      [ "$#" -ge 2 ] || die "--agent 需要一个参数：auto、antigravity、claude、cursor、codex 或 all"
+      AGENT="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+      AGENT_EXPLICIT=1
       shift 2
       ;;
     --preset)
@@ -76,7 +91,7 @@ while [ "$#" -gt 0 ]; do
       WITH_RAW="$2"
       shift 2
       ;;
-    --flow=*|--preset=*|--with=*)
+    --flow=*|--preset=*|--with=*|--agent=*)
       die "请使用空格形式：--flow poteto（不支持 --flow=）"
       ;;
     --*)
@@ -99,21 +114,31 @@ fi
 
 if [ -z "$FLOW" ]; then
   cat >&2 <<'ERR'
-error: 必须指定 --flow poteto 或 --flow yetone（两种方法论互相隔离，没有默认值）。
+error: 必须指定 --flow poteto、--flow yetone 或 --flow sunqb（各套方法论互相隔离，没有默认值）。
 
   poteto  确定性检查优先，短 AGENTS.md，不使用 LESSONS.md
   yetone  以 LESSONS.md 错题本为核心，配合并行 loop 与规则升格
+  sunqb   批判性定性、多角色闸门、真实环境实测与即时病历沉淀
 
-用法: sstack-init [TARGET_DIR] --flow poteto|yetone [--preset typescript|python|java|go|shell] [--with tla,e2e]
+用法: sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset typescript|python|java|go|shell] [--with tla,e2e,sidecar]
 ERR
   exit 2
 fi
 
 FLOW="$(printf '%s' "$FLOW" | tr '[:upper:]' '[:lower:]')"
 case "$FLOW" in
-  poteto|yetone) ;;
-  *) die "未知 flow：$FLOW（可选：poteto, yetone）" ;;
+  poteto|yetone|sunqb) ;;
+  *) die "未知 flow：${FLOW}（可选：poteto, yetone, sunqb）" ;;
 esac
+case "$AGENT" in
+  auto|antigravity|claude|cursor|codex|all) ;;
+  claude-code) AGENT="claude" ;;
+  generic) AGENT="codex" ;;
+  *) die "未知 --agent：${AGENT}（可选：auto, antigravity, claude, cursor, codex, all）" ;;
+esac
+if [ "$FLOW" != sunqb ] && [ "$AGENT_EXPLICIT" -eq 1 ]; then
+  die "--agent 目前仅用于 --flow sunqb 的项目原生适配"
+fi
 
 FLOW_DIR="${SSTACK_ROOT}/flows/${FLOW}"
 [ -d "$FLOW_DIR" ] || die "找不到 flow 目录：$FLOW_DIR"
@@ -121,6 +146,51 @@ FLOW_DIR="${SSTACK_ROOT}/flows/${FLOW}"
 TARGET="${TARGET:-.}"
 mkdir -p "$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
+
+# Refuse mixed methodologies before creating any file or symlink.
+existing_preset=""
+if [ -f "${TARGET}/.sstack/flow" ]; then
+  existing_flow="$(tr -d '[:space:]' < "${TARGET}/.sstack/flow")"
+  if [ -n "$existing_flow" ] && [ "$existing_flow" != "$FLOW" ]; then
+    die ".sstack/flow 已记录为 ${existing_flow}，不会安装 ${FLOW}；不同 flow 不可混用"
+  fi
+fi
+if [ -f "${TARGET}/.sstack/preset" ]; then
+  existing_preset="$(tr -d '[:space:]' < "${TARGET}/.sstack/preset")"
+fi
+
+# Resolve the project adapter before copying anything. The marker wins in auto
+# mode so a second run cannot change meaning merely because init created dirs.
+if [ "$FLOW" = sunqb ]; then
+  existing_agent=""
+  if [ -f "${TARGET}/.sstack/agent" ]; then
+    existing_agent="$(tr -d '[:space:]' < "${TARGET}/.sstack/agent")"
+    case "$existing_agent" in
+      antigravity|claude|cursor|codex|all) ;;
+      *) die ".sstack/agent 含未知值：$existing_agent" ;;
+    esac
+  fi
+  if [ -n "$existing_agent" ]; then
+    if [ "$AGENT_EXPLICIT" -eq 1 ] && [ "$AGENT" != auto ] && [ "$AGENT" != "$existing_agent" ]; then
+      die ".sstack/agent 已记录为 ${existing_agent}，不会改成 ${AGENT}；如需增加适配请在新目录使用 --agent all，或人工确认后更新标记"
+    fi
+    AGENT="$existing_agent"
+  elif [ "$AGENT" = auto ]; then
+    detected_agents=()
+    [ -d "${TARGET}/.claude" ] && detected_agents+=(claude)
+    [ -d "${TARGET}/.cursor" ] && detected_agents+=(cursor)
+    if [ -f "${TARGET}/GEMINI.md" ] || [ -d "${TARGET}/.antigravity" ]; then
+      detected_agents+=(antigravity)
+    fi
+    if [ "${#detected_agents[@]}" -eq 0 ]; then
+      AGENT="codex"
+    elif [ "${#detected_agents[@]}" -eq 1 ]; then
+      AGENT="${detected_agents[0]}"
+    else
+      AGENT="all"
+    fi
+  fi
+fi
 
 has_ts_signal() { [ -f "$TARGET/package.json" ]; }
 has_py_signal() {
@@ -133,7 +203,10 @@ has_java_signal() {
 }
 has_go_signal() { [ -f "$TARGET/go.mod" ]; }
 
-if [ -z "$PRESET" ]; then
+if [ -z "$PRESET" ] && [ -n "$existing_preset" ]; then
+  PRESET="$existing_preset"
+  DETECTED="marker"
+elif [ -z "$PRESET" ]; then
   signals=()
   has_ts_signal && signals+=(typescript)
   has_py_signal && signals+=(python)
@@ -160,8 +233,11 @@ case "$PRESET" in
   maven|gradle) PRESET="java" ;;
   golang) PRESET="go" ;;
   sh|generic|other) PRESET="shell" ;;
-  *) die "未知 preset：$PRESET（可选：typescript, python, java, go, shell）" ;;
+  *) die "未知 preset：${PRESET}（可选：typescript, python, java, go, shell）" ;;
 esac
+if [ -n "$existing_preset" ] && [ "$PRESET" != "$existing_preset" ]; then
+  die ".sstack/preset 已记录为 ${existing_preset}，不会改成 ${PRESET}；请人工确认后更新标记"
+fi
 
 PRESET_DIR="${SSTACK_ROOT}/core/presets/${PRESET}"
 [ -d "$PRESET_DIR" ] || die "找不到 preset 目录：$PRESET_DIR"
@@ -174,10 +250,14 @@ if [ -n "$WITH_RAW" ]; then
     [ -n "$item" ] || continue
     case "$item" in
       tla|e2e) ADDONS+=("$item") ;;
+      sidecar)
+        [ "$FLOW" = sunqb ] || die "sidecar 附加件仅支持 --flow sunqb"
+        ADDONS+=("$item")
+        ;;
       prop|property|properties)
         die "性质测试示例已包含在 e2e 附加件中，请使用 --with e2e"
         ;;
-      *) die "未知附加件：$item（可选：tla, e2e）" ;;
+      *) die "未知附加件：${item}（可选：tla, e2e, sidecar）" ;;
     esac
   done
 fi
@@ -293,8 +373,25 @@ canonical_dir() {
   (cd -P "$1" && pwd)
 }
 
+# Only retarget links that resolve to a real sstack checkout. A same-named
+# skill symlink owned by the user is left untouched.
+is_sstack_skill_dir() {
+  local candidate="$1" root
+  [ -d "$candidate" ] && [ -f "$candidate/SKILL.md" ] || return 1
+  case "$candidate" in
+    */flows/poteto/skills/*|*/flows/yetone/skills/*|*/flows/sunqb/skills/*)
+      root="${candidate%%/flows/*}"
+      ;;
+    */skills/*)
+      root="${candidate%%/skills/*}"
+      ;;
+    *) return 1 ;;
+  esac
+  [ -f "$root/SSTACK.md" ] && [ -f "$root/bin/sstack-init" ]
+}
+
 # Symlink a skill directory into the project so it stays in sync with SSTACK_ROOT.
-# Retargets an existing sstack symlink. Does not overwrite a real copied directory.
+# Retargets a verified existing sstack symlink. Never retargets foreign links.
 # Falls back to a copy if the filesystem cannot create symlinks.
 link_skill_dir() {
   local src="$1" dest="$2"
@@ -308,18 +405,27 @@ link_skill_dir() {
     current="$(readlink "$dest")"
     case "$current" in
       /*) ;;
-      *) current="$(cd "$(dirname "$dest")" && cd "$(dirname "$current")" && pwd)/$(basename "$current")" ;;
+      *) current="$(cd "$(dirname "$dest")" && pwd)/${current}" ;;
     esac
+    if [ -d "$current" ]; then
+      current="$(canonical_dir "$current")"
+    fi
     if [ "$current" = "$src" ]; then
       printf 'skip: %s (already linked)\n' "$rel"
       skipped=$((skipped + 1))
       SKIPPED_PATHS+=("$rel")
       return 0
     fi
-    ln -sfn "$src" "$dest"
-    printf 'update: %s -> %s\n' "$rel" "$src"
-    updated=$((updated + 1))
-    UPDATED_PATHS+=("$rel")
+    if is_sstack_skill_dir "$current"; then
+      ln -sfn "$src" "$dest"
+      printf 'update: %s -> %s\n' "$rel" "$src"
+      updated=$((updated + 1))
+      UPDATED_PATHS+=("$rel")
+    else
+      printf 'skip: %s (existing symlink is not a verified sstack skill)\n' "$rel"
+      skipped=$((skipped + 1))
+      SKIPPED_PATHS+=("$rel")
+    fi
     return 0
   fi
   if [ -e "$dest" ]; then
@@ -377,7 +483,7 @@ install_sstack_marker() {
   existing="$(tr -d '[:space:]' < "$dest" || true)"
   if [ -n "$existing" ] && [ "$existing" != "$value" ]; then
     if [ "$key" = flow ]; then
-      printf 'skip: %s（已记录为 %s，不会改成 %s；两种 flow 不可混用）\n' "$rel" "$existing" "$value"
+      printf 'skip: %s（已记录为 %s，不会改成 %s；不同 flow 不可混用）\n' "$rel" "$existing" "$value"
     else
       printf 'skip: %s（已记录为 %s，不会改成 %s）\n' "$rel" "$existing" "$value"
     fi
@@ -391,6 +497,9 @@ install_sstack_marker() {
 echo "sstack-init"
 echo "  flow:    $FLOW"
 echo "  preset:  $PRESET (${DETECTED:-explicit})"
+if [ "$FLOW" = sunqb ]; then
+  echo "  agent:   $AGENT"
+fi
 if [ "${#ADDONS[@]}" -gt 0 ]; then
   echo "  addons:  ${ADDONS[*]}"
 else
@@ -406,15 +515,26 @@ if [ -f "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" ]; then
   install_file "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" "${TARGET}/scripts/check-artifact-fresh.sh"
 fi
 
-# 2) selected flow only (never the other flow)
+# 2) selected flow only (never another flow)
 install_tree "${FLOW_DIR}/templates" "$TARGET"
 if [ -d "${FLOW_DIR}/playbooks" ]; then
   install_tree "${FLOW_DIR}/playbooks" "${TARGET}/docs/sstack/playbooks"
 fi
+# sunqb adds native project configuration without replacing the shared
+# AGENTS.md / LESSONS.md / skills baseline. Existing files are still skipped.
+if [ "$FLOW" = sunqb ]; then
+  if [ "$AGENT" = all ]; then
+    for adapter in antigravity claude cursor codex; do
+      install_tree "${FLOW_DIR}/adapters/${adapter}/templates" "$TARGET"
+    done
+  else
+    install_tree "${FLOW_DIR}/adapters/${AGENT}/templates" "$TARGET"
+  fi
+fi
 # Project-local discovery dirs documented by Cursor/Codex/pi (.agents/skills)
 # and Claude Code (.claude/skills). Link the selected flow plus the shared
 # /sstack and /sstack-prompt skills so they stay in sync with SSTACK_ROOT.
-# Methodology files of the two flows are never mixed.
+# Methodology files of different flows are never mixed.
 link_flow_and_shared_skills
 
 # 3) language preset
@@ -423,14 +543,21 @@ install_tree "$PRESET_DIR" "$TARGET"
 # 4) optional add-ons
 for addon in "${ADDONS[@]+"${ADDONS[@]}"}"; do
   [ -n "$addon" ] || continue
-  addon_dir="${SSTACK_ROOT}/core/addons/${addon}"
+  if [ "$addon" = sidecar ]; then
+    addon_dir="${FLOW_DIR}/addons/sidecar"
+  else
+    addon_dir="${SSTACK_ROOT}/core/addons/${addon}"
+  fi
   [ -d "$addon_dir" ] || die "找不到附加件目录：$addon_dir"
   install_tree "$addon_dir" "$TARGET"
 done
 
-# 5) record the chosen flow and preset, without describing the other methodology
+# 5) record the chosen flow, preset and adapter without overwriting choices
 install_sstack_marker flow "$FLOW"
 install_sstack_marker preset "$PRESET"
+if [ "$FLOW" = sunqb ]; then
+  install_sstack_marker agent "$AGENT"
+fi
 
 echo
 echo "done: created=$created updated=$updated skipped=$skipped"
@@ -445,6 +572,11 @@ case "$FLOW" in
   yetone)
     echo "  2. 改代码前阅读 LESSONS.md 与 docs/code-standards.md。"
     echo "     夜间复盘按 playbooks 把教训写成「规则 + 原因 + 证据 + Seen」，满 3 个不同日期再升格。"
+    ;;
+  sunqb)
+    echo "  2. 改代码前阅读 AGENTS.md 并检索 LESSONS.md；缺陷先只读证伪，通过硬闸门再修码。"
+    echo "     独立 Diff Review PASS 后才记 FIXED_PENDING_REVIEW；病历即时沉淀，普适规则同步 AGENTS.md。"
+    echo "     当前 Agent 适配：${AGENT}。sidecar 仅在显式 --with sidecar 时安装，不包含定时器。"
     ;;
 esac
 case "$PRESET" in
@@ -470,7 +602,7 @@ case "$PRESET" in
     ;;
 esac
 if [ "${#ADDONS[@]}" -gt 0 ]; then
-  echo "  4. 已复制附加件：${ADDONS[*]}。按各目录 README 安装 TLC 或 Playwright 后再交给 verify。"
+  echo "  4. 已复制附加件：${ADDONS[*]}。TLA/Playwright 按各 README 安装；sunqb sidecar 按需显式调用。"
 fi
 echo "  技能已链接到 .agents/skills/ 与 .claude/skills/（含所选 flow、/sstack、/sstack-prompt）。"
 echo "  最后在项目根运行：bash scripts/verify.sh"

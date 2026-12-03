@@ -7,6 +7,6 @@
 3. 用最近一段时间的提交做一次复盘，按格式种下第一批 `LESSONS.md` 条目。没有证据的不要编。
 4. 已经反复出现的问题（满 3 个不同日期）直接写入 `docs/code-standards.md`，并在 LESSONS 的 Moved 一节索引。
 5. 把现有测试与 lint 接到 `scripts/verify.sh`。提交说明开始记录「跑了什么、没跑什么」。
-6. 不要同时安装 poteto flow 的 `docs/corrections.md` 来「代替」错题本。两套方法论不要混在一个仓库里。
+6. 不要同时安装 poteto flow 的 `docs/corrections.md` 来「代替」错题本。不同方法论不要混在一个仓库里。
 
 已有项目先记基线，不大修。第一次 `bash scripts/verify.sh` 的输出就是基线；预先存在的失败不要在接管当轮里整仓大修。完整 verify 较久时在后台跑、日志落盘。接管后的项目技能里包含 `/sstack-prompt`。

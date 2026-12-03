@@ -1,11 +1,11 @@
 ---
 name: sstack-prompt
-description: Flow-independent prompting techniques shared by the poteto and yetone flows. Use for /sstack-prompt, /sstack prompt, or when the user says「复述目标」「用大白话复述」「改深提示词」「变深不摊大」「采访我」「专业词汇」「教我怎么说」「更狠的目标」「狂想级目标」「别只做最小改动」, or asks to restate the goal, deepen a prompt, interview them for missing process, teach expert vocabulary, or aim higher than a quick patch.
+description: Flow-independent prompting techniques shared by the poteto, yetone, and sunqb flows. Use for /sstack-prompt, /sstack prompt, or when the user says「复述目标」「用大白话复述」「改深提示词」「变深不摊大」「采访我」「专业词汇」「教我怎么说」「更狠的目标」「狂想级目标」「别只做最小改动」, or asks to restate the goal, deepen a prompt, interview them for missing process, teach expert vocabulary, or aim higher than a quick patch.
 ---
 
 # sstack-prompt
 
-两套 flow 共用的提示词技能。它只改你怎么跟 agent 说话，不改项目用哪一套流程，也不写入 `docs/corrections.md` 或 `LESSONS.md`。
+各套 flow 共用的提示词技能。它只改你怎么跟 agent 说话，不改项目用哪一套流程，也不写入 `docs/corrections.md` 或 `LESSONS.md`。
 
 ## 选择手段
 

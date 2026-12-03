@@ -1,0 +1,12 @@
+---
+description: sunqb 分级静默通知与简体中文交付格式
+alwaysApply: true
+---
+
+# 通知与交付
+
+遵循 `docs/reporting.md`。`FIXED_PENDING_REVIEW` 静默，只写台账和会话汇总；仅跨端/产品、NOT_A_BUG 核实、UNCERTAIN 或 BLOCKED 按角色通知。NOT_A_BUG 默认只通知本端，未经确认不群里 @ 测试。
+
+改完代码先用 2～3 条简体中文白话说明核心改动、为什么闭环最新复现、新老数据如何处理，再列根因、文件、单测、真实接口证据、独立 Review 结论和未跑项。不要先堆类名路径。
+
+完整 `bash scripts/verify.sh`、真实环境闭环和独立 Review PASS 缺一不可；quick/mock 不能交差。未经明确授权不 commit、push、发布或流转工单。

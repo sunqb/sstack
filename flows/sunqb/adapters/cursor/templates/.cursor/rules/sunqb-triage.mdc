@@ -1,0 +1,16 @@
+---
+description: sunqb 批判性定性、多角色闸门与设计红线
+alwaysApply: true
+---
+
+# 批判性定性与角色闸门
+
+先读 `AGENTS.md` 并检索 `LESSONS.md`。缺陷按 Triage → Gate → Fix → Diff Review：Triager 只读且不编译测试；只有本端 owner 且 `fixClosesLatestRepro=true` 才能改码；Fixer 最小修改；新的独立只读 Reviewer 才能签发 PASS。
+
+不得默认提单/重开就是 Bug。先用代码、契约、规格、实时数据排除筛选不符、旧归因、旧包/缓存/脏数据、上游漏参和规格内行为。真实库、SSH、页面核查只读。
+
+只读并行最多 4；修复并行最多 2，且独立业务模块、无共享底层、文件零重叠，否则串行。共享模块改后 reinstall 并回归下游。所有子角色不写台账/LESSONS，主协调器单写。
+
+禁止 sideFindings 打包、去虚词/去「的」/去括号/通配符/正则硬猜等特例、读接口 LIKE 扫 JSON。上游模型输出、提示词或产品口径问题转 NEEDS_USER_CONFIRM。单测与真实接口闭环缺一不可。
+
+REJECT 由主协调器处理：Fixer 每次写入前保存实际文件 pre-image（含越界/新建），完成后对全部实际改动记录 post-fixer 清单。当前文件与清单一致且 pre-image 完整才恢复；有并发修改或缺 pre-image 则保留现场转人工，禁止 reset --hard/clean。没有原生 subagent 时按 `docs/sstack/role-isolation.md` 使用全新独立轮次；无法独立 Review 就交用户，不自签 PASS。

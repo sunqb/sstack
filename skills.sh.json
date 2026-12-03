@@ -2,12 +2,13 @@
   "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
   "paths": [
     "./flows/poteto/skills",
-    "./flows/yetone/skills"
+    "./flows/yetone/skills",
+    "./flows/sunqb/skills"
   ],
   "groupings": [
     {
       "title": "Entry",
-      "description": "Route /sstack to the poteto or yetone flow. Prompt work goes to /sstack-prompt.",
+      "description": "Route /sstack to the poteto, yetone, or sunqb flow. Prompt work goes to /sstack-prompt.",
       "skills": [
         "sstack"
       ]
@@ -37,6 +38,17 @@
         "sstack-yetone-lesson",
         "sstack-yetone-verify",
         "sstack-yetone-retro"
+      ]
+    },
+    {
+      "title": "sunqb flow",
+      "description": "Critical triage, isolated role gates, real-environment verification, and immediate AGENTS.md / LESSONS.md dual-track learning.",
+      "skills": [
+        "sstack-sunqb-adopt",
+        "sstack-sunqb-triage",
+        "sstack-sunqb-review",
+        "sstack-sunqb-lesson",
+        "sstack-sunqb-verify"
       ]
     }
   ]

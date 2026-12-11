@@ -8,14 +8,15 @@
 
 - 第一次 `bash scripts/verify.sh` 的输出就是基线。把 passed / skipped / failed 记进报告。预先存在的失败不要在接管当轮里整仓大修；只修 init 引入的问题，以及把已有检查接到 verify 这种小改动。
 - 不要声称「已完成 / 全绿」，除非这一次完整 verify 确实全绿。
-- 项目已有冒烟脚本时，做成 `scripts/verify.d` 钩子（文件名含 `e2e` / `smoke`，或写 `# sstack-satisfies: e2e`）即可满足 `.sstack/require-e2e`，不要分叉 `verify.sh`。走查前必须先构建或确认产物新于源码。
-- 纯逻辑 reducer / 状态机应补单元测试，不要只靠走查。
-- 完整 verify 较久时在后台跑、日志落盘；`--quick` 只用于迭代。
+- 项目已有冒烟脚本（如 `ego-browser` 走查）时，做成 `scripts/verify.d` 钩子（文件名含 `e2e` 或非 `live` 的 `smoke`，或写 `# sstack-satisfies: e2e`）即可满足 `.sstack/require-e2e`，不要分叉 `verify.sh`。走查前必须先构建或确认产物新于源码。
+- 若项目集成了真实外部 CLI / API / 鉴权 / 容器，另建 `scripts/verify.d/verify-live.sh`（或写 `# sstack-satisfies: live-smoke`），并在本机具备条件时启用 `.sstack/require-live-smoke`；不要拿离线 mock 代替真实冒烟。
+- 纯逻辑 reducer / 状态机应补单元测试，不要只靠走查；状态流转/交互闭环须覆盖主路径与失败/阻塞/恢复/取消/重跑/空态或筛选态。
+- 完整 verify 较久时在后台跑、日志落盘；`--quick` / `--offline` 只用于迭代。
 - 接管后的 `.agents/skills/` 与 `.claude/skills/` 是指向 sstack 上游的 symlink，含 `/sstack-prompt`。
 
-1. `sstack-init /path/to/project --flow poteto`（可省略 `--preset`，存在 `package.json`、`pyproject.toml` / `requirements.txt`、`pom.xml` / `build.gradle(.kts)` 或 `go.mod` 时会自动检测；两种或以上语言信号同时存在则必须显式指定）。
+1. `sstack-init /path/to/project --flow poteto`（可省略 `--preset`，支持自动检测单语言及一层子目录多语言如 `go:backend,typescript:web`；若根与子目录同时有语言信号，显式传入 `--preset typescript,go:backend`）。
 2. 查看输出里的 `skip:`：已有的 `AGENTS.md`、eslint 或 tsconfig 不会被替换或再复制一份同类配置。把模板里仍然有用的段落手工合并进去。
 3. 确认项目根出现 `scripts/verify.sh`。若你已有同名脚本，把 sstack 的探测步骤并入现有脚本，或把旧逻辑做成 `scripts/verify.d/` 钩子。
-4. 用 `docs/features.md` 梳理当前用户可见行为，先覆盖最容易回归的路径。
-5. 把你已经在执行的类型检查、lint、测试命令接到 verify（`npm run typecheck` / `npm run lint` / `pytest` 等会被自动发现）。
+4. 用 `docs/features.md` 梳理当前用户可见行为，填写可机读 `检查标识` 并删除 `示例：` 行，新项目或补齐检查后启用 `.sstack/require-feature-map`。
+5. 把你已经在执行的类型检查、lint、测试命令接到 verify（多语言子目录下的 `npm run typecheck` / `npm run lint` / `go test` / `pytest` 等会被自动发现）。
 6. 先跑一次完整的 `bash scripts/verify.sh` 记下基线；再补上你真正需要的工具，而不是一次性打开所有 addon。

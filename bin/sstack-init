@@ -9,7 +9,7 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 用法:
-  sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset typescript|python|java|go|shell] [--with tla,e2e,sidecar]
+  sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset PRESET_SPEC] [--with tla,e2e,sidecar]
   sstack-init [TARGET_DIR] --flow sunqb [--agent auto|antigravity|claude|cursor|codex|all]
   sstack-init -h|--help
 
@@ -23,15 +23,16 @@ usage() {
            AGENTS.md 规则手册与 LESSONS.md 病历本即时双轨沉淀。
 
 选项:
-  --preset  typescript | python | java | go | shell
-            未指定时优先沿用 .sstack/preset，否则按 TARGET 自动检测：
+  --preset  单语言、逗号分隔多语言或 lang:subdir（例如 go:backend,typescript:web）
+            支持语言：typescript | python | java | go | shell
+            未指定时优先沿用 .sstack/preset，否则先按 TARGET 根目录检测：
               package.json                              → typescript
               pyproject.toml / requirements*.txt /
               setup.cfg / setup.py                      → python
               pom.xml / build.gradle / build.gradle.kts → java
               go.mod                                    → go
-              其他                                      → shell
-            若同时出现两种或以上语言信号，则退出并要求显式指定。
+            若根目录无信号，则自动扫描一层子目录并生成 lang:subdir（如 go:backend,typescript:web）；
+            仍无信号则使用 shell。
   --agent   auto | antigravity | claude | cursor | codex | all
             目前用于 sunqb 的项目原生适配；默认 auto。
             auto 先沿用 .sstack/agent，再检测现有工具配置；
@@ -82,7 +83,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --preset)
-      [ "$#" -ge 2 ] || die "--preset 需要一个参数：typescript、python、java、go 或 shell"
+      [ "$#" -ge 2 ] || die "--preset 需要一个参数，例如 typescript 或 go:backend,typescript:web"
       PRESET="$2"
       shift 2
       ;;
@@ -120,7 +121,7 @@ error: 必须指定 --flow poteto、--flow yetone 或 --flow sunqb（各套方�
   yetone  以 LESSONS.md 错题本为核心，配合并行 loop 与规则升格
   sunqb   批判性定性、多角色闸门、真实环境实测与即时病历沉淀
 
-用法: sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset typescript|python|java|go|shell] [--with tla,e2e,sidecar]
+用法: sstack-init [TARGET_DIR] --flow poteto|yetone|sunqb [--preset typescript|python|java|go|shell|lang:subdir,...] [--with tla,e2e,sidecar]
 ERR
   exit 2
 fi
@@ -147,6 +148,96 @@ TARGET="${TARGET:-.}"
 mkdir -p "$TARGET"
 TARGET="$(cd "$TARGET" && pwd)"
 
+normalize_lang() {
+  local raw
+  raw="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$raw" in
+    typescript|ts|js|node|frontend) printf 'typescript\n' ;;
+    python|py|python3) printf 'python\n' ;;
+    java|maven|gradle) printf 'java\n' ;;
+    go|golang) printf 'go\n' ;;
+    shell|sh|generic|other) printf 'shell\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+normalize_subdir() {
+  local d="$1"
+  while [ "${d#./}" != "$d" ]; do
+    d="${d#./}"
+  done
+  while [ "${d%/}" != "$d" ] && [ -n "$d" ]; do
+    d="${d%/}"
+  done
+  if [ -z "$d" ] || [ "$d" = "." ]; then
+    printf '.\n'
+    return 0
+  fi
+  case "$d" in
+    /*|..|../*|*/..|*/../*)
+      return 1
+      ;;
+  esac
+  printf '%s\n' "$d"
+}
+
+PRESET_LANGS=()
+PRESET_DIRS=()
+NORMALIZED_PRESET=""
+
+# Parse and normalize a preset specification into PRESET_LANGS, PRESET_DIRS, and NORMALIZED_PRESET.
+parse_preset_spec() {
+  local raw="$1"
+  local cleaned item raw_lang raw_dir lang dir token existing
+  local tokens=()
+  PRESET_LANGS=()
+  PRESET_DIRS=()
+  NORMALIZED_PRESET=""
+
+  cleaned="$(printf '%s' "$raw" | tr '\n' ',' | tr -d '[:space:]')"
+  IFS=',' read -r -a raw_items <<< "$cleaned"
+  for item in "${raw_items[@]+"${raw_items[@]}"}"; do
+    [ -n "$item" ] || continue
+    case "$item" in
+      *:*)
+        raw_lang="${item%%:*}"
+        raw_dir="${item#*:}"
+        ;;
+      *)
+        raw_lang="$item"
+        raw_dir="."
+        ;;
+    esac
+    if ! lang="$(normalize_lang "$raw_lang")"; then
+      die "未知 preset 语言：${raw_lang}（可选：typescript, python, java, go, shell）"
+    fi
+    if ! dir="$(normalize_subdir "$raw_dir")"; then
+      die "非法 preset 子目录：${raw_dir}（必须为相对路径且不能包含 ..）"
+    fi
+    if [ "$lang" = shell ] && [ "$dir" != "." ]; then
+      die "shell preset 不支持子目录：${item}"
+    fi
+    if [ "$dir" = "." ]; then
+      token="$lang"
+    else
+      token="${lang}:${dir}"
+    fi
+    local dup=0
+    for existing in "${tokens[@]+"${tokens[@]}"}"; do
+      if [ "$existing" = "$token" ]; then
+        dup=1
+        break
+      fi
+    done
+    [ "$dup" -eq 1 ] && continue
+    tokens+=("$token")
+    PRESET_LANGS+=("$lang")
+    PRESET_DIRS+=("$dir")
+  done
+  [ "${#tokens[@]}" -gt 0 ] || die "preset 不能为空"
+  NORMALIZED_PRESET="$(IFS=','; printf '%s' "${tokens[*]}")"
+}
+
 # Refuse mixed methodologies before creating any file or symlink.
 existing_preset=""
 if [ -f "${TARGET}/.sstack/flow" ]; then
@@ -156,7 +247,11 @@ if [ -f "${TARGET}/.sstack/flow" ]; then
   fi
 fi
 if [ -f "${TARGET}/.sstack/preset" ]; then
-  existing_preset="$(tr -d '[:space:]' < "${TARGET}/.sstack/preset")"
+  existing_preset_raw="$(sed -e 's/#.*//' "${TARGET}/.sstack/preset" | tr '\n' ',' | tr -d '[:space:]')"
+  if [ -n "$existing_preset_raw" ]; then
+    parse_preset_spec "$existing_preset_raw"
+    existing_preset="$NORMALIZED_PRESET"
+  fi
 fi
 
 # Resolve the project adapter before copying anything. The marker wins in auto
@@ -192,55 +287,67 @@ if [ "$FLOW" = sunqb ]; then
   fi
 fi
 
-has_ts_signal() { [ -f "$TARGET/package.json" ]; }
-has_py_signal() {
-  [ -f "$TARGET/pyproject.toml" ] || [ -f "$TARGET/requirements.txt" ] \
-    || [ -f "$TARGET/requirements-dev.txt" ] || [ -f "$TARGET/setup.cfg" ] \
-    || [ -f "$TARGET/setup.py" ]
+has_ts_signal_in() { [ -f "$1/package.json" ]; }
+has_py_signal_in() {
+  [ -f "$1/pyproject.toml" ] || [ -f "$1/requirements.txt" ] \
+    || [ -f "$1/requirements-dev.txt" ] || [ -f "$1/setup.cfg" ] \
+    || [ -f "$1/setup.py" ]
 }
-has_java_signal() {
-  [ -f "$TARGET/pom.xml" ] || [ -f "$TARGET/build.gradle" ] || [ -f "$TARGET/build.gradle.kts" ]
+has_java_signal_in() {
+  [ -f "$1/pom.xml" ] || [ -f "$1/build.gradle" ] || [ -f "$1/build.gradle.kts" ]
 }
-has_go_signal() { [ -f "$TARGET/go.mod" ]; }
+has_go_signal_in() { [ -f "$1/go.mod" ]; }
+
+detect_signals_in_dir() {
+  local dir="$1" rel="$2"
+  local suffix=""
+  [ "$rel" != "." ] && suffix=":${rel}"
+  has_ts_signal_in "$dir" && DETECTED_SIGNALS+=("typescript${suffix}")
+  has_py_signal_in "$dir" && DETECTED_SIGNALS+=("python${suffix}")
+  has_java_signal_in "$dir" && DETECTED_SIGNALS+=("java${suffix}")
+  has_go_signal_in "$dir" && DETECTED_SIGNALS+=("go${suffix}")
+  return 0
+}
 
 if [ -z "$PRESET" ] && [ -n "$existing_preset" ]; then
   PRESET="$existing_preset"
   DETECTED="marker"
 elif [ -z "$PRESET" ]; then
-  signals=()
-  has_ts_signal && signals+=(typescript)
-  has_py_signal && signals+=(python)
-  has_java_signal && signals+=(java)
-  has_go_signal && signals+=(go)
-  if [ "${#signals[@]}" -gt 1 ]; then
-    die "TARGET 同时存在多种项目信号（${signals[*]}），无法自动选择 preset，请显式传入 --preset typescript|python|java|go|shell"
-  elif [ "${#signals[@]}" -eq 1 ]; then
-    PRESET="${signals[0]}"
-    DETECTED="auto"
+  DETECTED_SIGNALS=()
+  detect_signals_in_dir "$TARGET" "."
+  if [ "${#DETECTED_SIGNALS[@]}" -eq 0 ]; then
+    while IFS= read -r sub; do
+      [ -n "$sub" ] || continue
+      base="$(basename "$sub")"
+      case "$base" in
+        .*|docs|scripts|spec|specs|e2e|logs|tools|tests|test|node_modules|vendor|dist|build)
+          continue
+          ;;
+      esac
+      detect_signals_in_dir "$sub" "$base"
+    done < <(find "$TARGET" -mindepth 1 -maxdepth 1 -type d | sort)
+  fi
+  if [ "${#DETECTED_SIGNALS[@]}" -gt 0 ]; then
+    PRESET="$(IFS=','; printf '%s' "${DETECTED_SIGNALS[*]}")"
   else
     PRESET="shell"
-    DETECTED="auto"
   fi
+  DETECTED="auto"
 else
-  PRESET="$(printf '%s' "$PRESET" | tr '[:upper:]' '[:lower:]')"
   DETECTED="explicit"
 fi
 
-case "$PRESET" in
-  typescript|python|java|go|shell) ;;
-  ts|js|node|frontend) PRESET="typescript" ;;
-  py|python3) PRESET="python" ;;
-  maven|gradle) PRESET="java" ;;
-  golang) PRESET="go" ;;
-  sh|generic|other) PRESET="shell" ;;
-  *) die "未知 preset：${PRESET}（可选：typescript, python, java, go, shell）" ;;
-esac
+parse_preset_spec "$PRESET"
+PRESET="$NORMALIZED_PRESET"
+
 if [ -n "$existing_preset" ] && [ "$PRESET" != "$existing_preset" ]; then
   die ".sstack/preset 已记录为 ${existing_preset}，不会改成 ${PRESET}；请人工确认后更新标记"
 fi
 
-PRESET_DIR="${SSTACK_ROOT}/core/presets/${PRESET}"
-[ -d "$PRESET_DIR" ] || die "找不到 preset 目录：$PRESET_DIR"
+for _lang in "${PRESET_LANGS[@]}"; do
+  [ -d "${SSTACK_ROOT}/core/presets/${_lang}" ] || die "找不到 preset 目录：${SSTACK_ROOT}/core/presets/${_lang}"
+done
+unset _lang
 
 ADDONS=()
 if [ -n "$WITH_RAW" ]; then
@@ -269,56 +376,57 @@ CREATED_PATHS=()
 SKIPPED_PATHS=()
 UPDATED_PATHS=()
 
-# True if TARGET already has an ESLint config of any common name.
+# True if $1 already has an ESLint config of any common name.
 target_has_eslint_config() {
+  local base_dir="${1:-$TARGET}"
   local f
   for f in eslint.config.js eslint.config.mjs eslint.config.cjs \
            eslint.config.ts eslint.config.mts \
            .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.yaml \
            .eslintrc.yml .eslintrc.json; do
-    [ -f "$TARGET/$f" ] && return 0
+    [ -f "$base_dir/$f" ] && return 0
   done
   return 1
 }
 
 target_has_tsconfig() {
+  local base_dir="${1:-$TARGET}"
   local f
-  [ -f "$TARGET/tsconfig.json" ] && return 0
-  for f in "$TARGET"/tsconfig.*.json; do
+  [ -f "$base_dir/tsconfig.json" ] && return 0
+  for f in "$base_dir"/tsconfig.*.json; do
     [ -f "$f" ] && return 0
   done
   return 1
 }
 
-# Skip installing a preset file when the project already has an equivalent
-# config under a different filename (copying would yield two ESLint configs,
-# or a redundant tsconfig.strict.json / example scripts file).
-# Sets equivalent_config_reason when returning 0.
+# Skip installing a preset file when the target base directory already has an
+# equivalent config under a different filename.
 equivalent_config_reason=""
 should_skip_equivalent() {
-  local rel="$1"
+  local rel_in_scope="$1"
+  local scope_dir="${2:-$TARGET}"
   equivalent_config_reason=""
-  case "$rel" in
+  case "$rel_in_scope" in
     eslint.config.js|eslint.config.mjs|eslint.config.cjs|eslint.config.ts|eslint.config.mts|eslint-rules/*)
-      if target_has_eslint_config; then
+      if target_has_eslint_config "$scope_dir"; then
         equivalent_config_reason="project already has an ESLint config"
         return 0
       fi
       ;;
     tsconfig.strict.json)
-      if target_has_tsconfig; then
+      if target_has_tsconfig "$scope_dir"; then
         equivalent_config_reason="project already has a tsconfig"
         return 0
       fi
       ;;
     package.scripts.example.json)
-      if [ -f "$TARGET/package.json" ]; then
+      if [ -f "$scope_dir/package.json" ]; then
         equivalent_config_reason="project already has package.json; merge scripts from the sstack typescript preset if needed"
         return 0
       fi
       ;;
     pyproject.sstack.toml)
-      if [ -f "$TARGET/pyproject.toml" ]; then
+      if [ -f "$scope_dir/pyproject.toml" ]; then
         equivalent_config_reason="project already has pyproject.toml; merge [tool.*] from the sstack python preset if needed"
         return 0
       fi
@@ -327,14 +435,17 @@ should_skip_equivalent() {
   return 1
 }
 
-# Copy $1 to $2 (absolute). Record paths relative to TARGET when possible.
+# Copy $1 to $2 (absolute). Optional $3 is scope root for equivalent-config checks.
 install_file() {
-  local src="$1" dest="$2"
-  local rel="$dest"
+  local src="$1" dest="$2" scope_dir="${3:-$TARGET}"
+  local rel="$dest" rel_in_scope="$dest"
   case "$dest" in
     "$TARGET"/*) rel="${dest#"$TARGET"/}" ;;
   esac
-  if should_skip_equivalent "$rel"; then
+  case "$dest" in
+    "$scope_dir"/*) rel_in_scope="${dest#"$scope_dir"/}" ;;
+  esac
+  if should_skip_equivalent "$rel_in_scope" "$scope_dir"; then
     printf 'skip: %s (%s)\n' "$rel" "$equivalent_config_reason"
     skipped=$((skipped + 1))
     SKIPPED_PATHS+=("$rel")
@@ -364,7 +475,7 @@ install_tree() {
   while IFS= read -r src; do
     rel="${src#"$src_root"/}"
     dest="${dest_root}/${rel}"
-    install_file "$src" "$dest"
+    install_file "$src" "$dest" "$dest_root"
   done < <(find "$src_root" -type f ! -name '.gitkeep' | sort)
 }
 
@@ -509,10 +620,10 @@ echo "  target:  $TARGET"
 echo
 
 # 1) methodology-neutral verify entrypoint
-install_file "${SSTACK_ROOT}/core/scripts/verify.sh" "${TARGET}/scripts/verify.sh"
-install_file "${SSTACK_ROOT}/core/scripts/verify.d/README.md" "${TARGET}/scripts/verify.d/README.md"
+install_file "${SSTACK_ROOT}/core/scripts/verify.sh" "${TARGET}/scripts/verify.sh" "$TARGET"
+install_file "${SSTACK_ROOT}/core/scripts/verify.d/README.md" "${TARGET}/scripts/verify.d/README.md" "$TARGET"
 if [ -f "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" ]; then
-  install_file "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" "${TARGET}/scripts/check-artifact-fresh.sh"
+  install_file "${SSTACK_ROOT}/core/scripts/check-artifact-fresh.sh" "${TARGET}/scripts/check-artifact-fresh.sh" "$TARGET"
 fi
 
 # 2) selected flow only (never another flow)
@@ -537,8 +648,18 @@ fi
 # Methodology files of different flows are never mixed.
 link_flow_and_shared_skills
 
-# 3) language preset
-install_tree "$PRESET_DIR" "$TARGET"
+# 3) language preset(s)
+for _i in "${!PRESET_LANGS[@]}"; do
+  _lang="${PRESET_LANGS[$_i]}"
+  _dir="${PRESET_DIRS[$_i]}"
+  if [ "$_dir" = "." ]; then
+    _dest="$TARGET"
+  else
+    _dest="${TARGET}/${_dir}"
+  fi
+  install_tree "${SSTACK_ROOT}/core/presets/${_lang}" "$_dest"
+done
+unset _i _lang _dir _dest
 
 # 4) optional add-ons
 for addon in "${ADDONS[@]+"${ADDONS[@]}"}"; do
@@ -566,7 +687,7 @@ echo "接下来："
 echo "  1. 阅读 docs/sstack/playbooks/，按所选 flow 补全占位文档。"
 case "$FLOW" in
   poteto)
-    echo "  2. 填写 docs/features.md；被纠正时走纠正闭环，把规则写成检查，只在 docs/corrections.md 留一行对照。"
+    echo "  2. 填写 docs/features.md（带可机读检查标识）并启用 .sstack/require-feature-map；被纠正或自测遇错时走纠正闭环，只在 docs/corrections.md 留一行对照。"
     echo "     不要创建 LESSONS.md —— 这是 poteto flow 明确避免的做法。"
     ;;
   yetone)
@@ -579,28 +700,37 @@ case "$FLOW" in
     echo "     当前 Agent 适配：${AGENT}。sidecar 仅在显式 --with sidecar 时安装，不包含定时器。"
     ;;
 esac
-case "$PRESET" in
-  typescript)
-    echo "  3. TypeScript preset：空项目会放入 tsconfig.strict.json、eslint 示例与 package.scripts.example.json。"
-    echo "     已有 eslint / tsconfig / package.json 时不会再复制一份同类配置。"
-    echo "     需要合并脚本时请参考 sstack 仓库 core/presets/typescript/，不要覆盖你自己的依赖声明。"
-    ;;
-  python)
-    echo "  3. Python preset：空项目会放入 pyproject.sstack.toml，可改名为 pyproject.toml。"
-    echo "     已有 pyproject.toml 时不会再复制一份；需要时请从 sstack 仓库 core/presets/python/ 合并 [tool.*]。"
-    ;;
-  java)
-    echo "  3. Java preset 提供 checkstyle.xml、Spotless 片段和 ArchUnit 边界测试示例。"
-    echo "     把插件片段合并进已有 pom.xml 或 build.gradle(.kts)，不要覆盖构建文件。verify 会优先使用 ./mvnw 或 ./gradlew。"
-    ;;
-  go)
-    echo "  3. Go preset 提供 .golangci.yml（含 depguard 与 forbidigo 示例）。请按项目包名修改后再依赖它。"
-    echo "     verify 会跑 gofmt -l、go vet、go test，并在已安装时跑 golangci-lint。"
-    ;;
-  shell)
-    echo "  3. 通用 preset 提供 Makefile.sstack.example。把你的检查接到 scripts/verify.sh，或在 scripts/verify.d/ 放可执行钩子。"
-    ;;
-esac
+
+seen_hint_langs=""
+for _lang in "${PRESET_LANGS[@]}"; do
+  case ",$seen_hint_langs," in
+    *,"$_lang",*) continue ;;
+  esac
+  seen_hint_langs="${seen_hint_langs},${_lang}"
+  case "$_lang" in
+    typescript)
+      echo "  3. TypeScript preset：空目录会放入 tsconfig.strict.json、eslint 示例与 package.scripts.example.json。"
+      echo "     已有 eslint / tsconfig / package.json 时不会再复制一份同类配置。"
+      ;;
+    python)
+      echo "  3. Python preset：空目录会放入 pyproject.sstack.toml，可改名为 pyproject.toml。"
+      echo "     已有 pyproject.toml 时不会再复制一份；需要时请从 sstack 仓库 core/presets/python/ 合并 [tool.*]。"
+      ;;
+    java)
+      echo "  3. Java preset 提供 checkstyle.xml、Spotless 片段和 ArchUnit 边界测试示例。"
+      echo "     把插件片段合并进已有 pom.xml 或 build.gradle(.kts)，不要覆盖构建文件。verify 会优先使用 ./mvnw 或 ./gradlew。"
+      ;;
+    go)
+      echo "  3. Go preset 提供 .golangci.yml（含 depguard 与 forbidigo 示例）。请按项目包名修改后再依赖它。"
+      echo "     verify 会跑 gofmt -l、go vet、go test，并在已安装时跑 golangci-lint。"
+      ;;
+    shell)
+      echo "  3. 通用 preset 提供 Makefile.sstack.example。把你的检查接到 scripts/verify.sh，或在 scripts/verify.d/ 放可执行钩子。"
+      ;;
+  esac
+done
+unset _lang seen_hint_langs
+
 if [ "${#ADDONS[@]}" -gt 0 ]; then
   echo "  4. 已复制附加件：${ADDONS[*]}。TLA/Playwright 按各 README 安装；sunqb sidecar 按需显式调用。"
 fi

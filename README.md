@@ -127,12 +127,13 @@ sstack-init /path/to/project --flow sunqb --agent all
 
 ### `/sstack-prompt`
 
-装好后也可以打 `/sstack-prompt`。这是与 poteto / yetone / sunqb 都无关的提示词技能，用来把一句话变成更好的指令，不改项目用哪一套流程。四种手段：
+装好后也可以打 `/sstack-prompt`。这是与 poteto / yetone / sunqb 都无关的提示词技能，用来把一句话变成更好的指令，不改项目用哪一套流程。五种手段：
 
 1. **动手前复述**：先用大白话复述目标、要解决的问题和流程，等你确认再执行。
-2. **改深提示词**：先列出这个领域的专家会做而你没问的事、该看的一手材料、方法和工具、能客观证明结果对的证据，再把提示词改写成去要这些东西。变深，不摊大。
+2. **改深提示词**：先列出这个领域的专家会做而你没问的事、该看的一手材料、方法和工具、能客观证明结果对的证据，再把提示词改写成去要这些东西，并要求对可用实验决定的技术选项先做小原型实测推荐。变深，不摊大。
 3. **采访并教专业词汇**：一次只问一个问题，问清你怎么做决定、从哪拿信息、怎么检查结果、何时该问你；顺带教这个领域更准确的词。问清之前不要开始自动化。
-4. **敢提狂想级目标**：碰到「最小改动」「先打个补丁」时，提醒这样可能让 agent 写出凑合的代码，并给出更狠的目标写法。不会擅自把任务扩成那些狂想，除非你同意。
+4. **重新定框与专业命名**：当说不清自己在建什么时，直接从现有代码与原话出发，辨析可能的问题类型、列出 8–12 个影响实现的专业术语（附可核实的一手实例）、从 2–3 个相邻领域借词并说明类比边界，再用新词重写需求描述。
+5. **敢提狂想级目标**：碰到「最小改动」「先打个补丁」时，提醒这样可能让 agent 写出凑合的代码，并给出更狠的目标写法。不会擅自把任务扩成那些狂想，除非你同意。
 
 只打 `/sstack-prompt` 时，agent 会按当前对话判断，或先问你用哪一种。Claude Code 以插件安装时，命令是 **`/sstack:sstack-prompt`**。
 
@@ -157,9 +158,9 @@ sstack-init /path/to/project --flow sunqb --agent all
 人类日常不需要调用这些命令。它们是给 agent 用的：
 
 - `bin/sstack-install-skills`：把顶层技能（含 `sstack`、`sstack-prompt`）和 flow 技能装进本机 agent 的发现目录（含 Antigravity 与 OpenCode）。插件或 `npx skills add` 已能发现技能时不必再跑。
-- `bin/sstack-init`：把某一套 flow 的模板装进目标项目，不覆盖已有文件，也不复制同类配置。技能以 symlink 接入，并带上 `/sstack-prompt`。必须显式指定 `--flow poteto|yetone|sunqb`。`--preset` 可省略并优先沿用 `.sstack/preset`，没有标记时才自动检测；多种语言信号同时出现时要求显式选择。sunqb 支持 `--agent auto|antigravity|claude|cursor|codex|all` 并记录 `.sstack/agent`；`--with sidecar` 只安装显式扫描/通知模板，不装定时器。`--with tla,e2e` 可用于手工或 yetone 示例；poteto adopt 必须忽略它，由技能判定。已有项目先记 verify 基线，不大修。
+- `bin/sstack-init`：把某一套 flow 的模板装进目标项目，不覆盖已有文件，也不复制同类配置。技能以 symlink 接入，并带上 `/sstack-prompt`。必须显式指定 `--flow poteto|yetone|sunqb`。`--preset` 支持单语言、逗号分隔多语言或 `lang:subdir`（如 `go:backend,typescript:web`），省略时优先沿用 `.sstack/preset`，否则先探测根目录、再扫描一层子目录自动组合。sunqb 支持 `--agent auto|antigravity|claude|cursor|codex|all` 并记录 `.sstack/agent`；`--with sidecar` 只安装显式扫描/通知模板，不装定时器。`--with tla,e2e` 可用于手工或 yetone 示例；poteto adopt 必须忽略它，由技能判定。已有项目先记 verify 基线，不大修。
 - `bin/sstack-install-tlc`：给项目安装 JDK（如缺）和 TLC（`tla2tools.jar` + `tools/tlc`）。poteto 在判定需要形式化模型时调用。
-- 项目里的 `scripts/verify.sh`：唯一自动验收入口。按 `.sstack/preset` 只跑相关语言检查。默认情况下工具缺失则跳过；已启用的步骤失败则整体失败。若存在 `.sstack/require-tlc` 或 `.sstack/require-e2e`，对应步骤改为必跑，缺工具即失败。TLA+ 支持一个模型多份 cfg 和 `*.tlc-flags`，并用临时 `-metadir`。UI 走查可通过 `scripts/verify.d` 钩子满足（不必分叉 verify.sh），走查前必须先构建或确认产物新于源码。钩子退出码 78 表示跳过，必跑模式下算失败。`--quick` 跳过走查，只用于迭代；完整运行较久时请在后台跑、日志落盘。sunqb 另外必须提供独立 Diff Review 与真实环境闭环证据。
+- 项目里的 `scripts/verify.sh`：唯一自动验收入口。按 `.sstack/preset` 跑单语言或多语言子目录检查，机械校验 `docs/features.md` 覆盖度（`.sstack/require-feature-map`），并区分离线 UI 走查（`.sstack/require-e2e`）与真实外部依赖冒烟（`.sstack/require-live-smoke`）。默认情况下工具缺失则跳过；已启用的步骤失败则整体失败。TLA+ 支持一个模型多份 cfg 和 `*.tlc-flags`（含 CRLF），并用临时 `-metadir`。UI 走查可通过 `scripts/verify.d` 钩子满足（有钩子且无 `playwright.config.*` 时不误调 Python 版 `playwright`），走查前必须先构建或确认产物新于源码。钩子退出码 78 表示跳过，必跑模式下算失败。`--quick`（跳过走查与 live-smoke）与 `--offline`（只跳过 live-smoke）只用于迭代，不能当作完成或真实可用证据；完整运行较久时请在后台跑、日志落盘。sunqb 另外必须提供独立 Diff Review 与真实环境闭环证据。
 
 ## 仓库结构
 
@@ -181,6 +182,7 @@ flows/sunqb/skills/            # sstack-sunqb-adopt/triage/review/lesson/verify�
 flows/sunqb/adapters/          # Antigravity / Claude / Cursor / Codex 项目适配
 flows/sunqb/addons/sidecar/    # 可选显式扫描与异常通知，不含定时器
 tests/sunqb-init.sh            # 临时目录初始化、幂等性与 verify 集成测试
+tests/verify-and-poteto.sh     # feature-map、live-smoke、Playwright、多语言 preset 集成测试
 ```
 
 每个 flow 目录里的 `README.md` 写哲学和来源。yetone flow 的来源列表（Magpie 仓库文件、X 原帖、二手转写及其不确定点）见 [flows/yetone/README.md](flows/yetone/README.md)。
@@ -189,9 +191,10 @@ tests/sunqb-init.sh            # 临时目录初始化、幂等性与 verify 集
 
 ```sh
 bash tests/sunqb-init.sh
+bash tests/verify-and-poteto.sh
 ```
 
-测试只在临时目录和临时 `HOME` 中运行，覆盖五种显式 Agent 适配、auto 检测、重复初始化、已有文件保护、sidecar 静默闸门、Antigravity 全局技能安装、各目标完整 `verify.sh`，以及 poteto/yetone 回归；不会安装定时器或修改本机全局技能。
+测试只在临时目录和临时 `HOME` 中运行，覆盖五种显式 Agent 适配、auto 检测、重复初始化、已有文件保护、sidecar 静默闸门、Antigravity 全局技能安装、多语言与 `lang:subdir` preset、`docs/features.md` 机械覆盖校验、`live-smoke` 与 `--offline` 分层、Python `playwright` 隔离，以及各目标完整 `verify.sh`；不会安装定时器或修改本机全局技能。
 
 ## 许可
 

@@ -21,7 +21,7 @@ description: Agent-first sstack workflows (poteto, yetone, or sunqb) and shared 
 
 先阅读 `$SSTACK_ROOT/SSTACK.md`，再按用户的话选择**一个**技能，打开对应文件并完整执行。
 
-- `/sstack-prompt`、`/sstack prompt` 或提示词改写/采访等 → `skills/sstack-prompt/SKILL.md`。
+- `/sstack-prompt`、`/sstack prompt` 或提示词改写 / 采访 / 重新定框等 → `skills/sstack-prompt/SKILL.md`。
 - `/sstack poteto` 或「用 poteto 接管」→ `flows/poteto/skills/sstack-poteto-adopt/SKILL.md`。
 - `/sstack yetone` 或「用 yetone 接管」→ `flows/yetone/skills/sstack-yetone-adopt/SKILL.md`。
 - `/sstack sunqb` 或「用 sunqb 接管 / 初始化多角色闸门」→ `flows/sunqb/skills/sstack-sunqb-adopt/SKILL.md`。
@@ -30,7 +30,7 @@ description: Agent-first sstack workflows (poteto, yetone, or sunqb) and shared 
 - yetone 中记教训/定期复盘 → `sstack-yetone-lesson` / `sstack-yetone-retro`。
 - sunqb 中缺陷排查与修复 → `sstack-sunqb-triage`；独立 Diff 复核 → `sstack-sunqb-review`；即时病历 → `sstack-sunqb-lesson`。
 - 验证、给证据、跑检查 → 当前 flow 的 verify 技能。
-- poteto 定期打扫 → `sstack-poteto-garden`。
+- poteto 定期打扫 / 散文瘦身（`no-prose`）→ `sstack-poteto-garden`。
 
 已接入项目以 `.sstack/flow` 为准。用户指定的 flow 与它不一致时先说明再停，不要擅自改。三套 flow 隔离：poteto 禁止 `LESSONS.md`；yetone 的错题满 3 天升格；sunqb 使用 `AGENTS.md + LESSONS.md` 即时双轨沉淀，不创建 poteto 的 `docs/corrections.md`。
 

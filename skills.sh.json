@@ -15,7 +15,7 @@
     },
     {
       "title": "Prompt",
-      "description": "Flow-independent prompting techniques. Use /sstack-prompt to restate a goal, deepen a prompt, interview the user, or aim higher than a quick patch.",
+      "description": "Flow-independent prompting techniques. Use /sstack-prompt to restate a goal, deepen a prompt, interview the user, reframe a fuzzy problem with expert vocabulary, or aim higher than a quick patch.",
       "skills": [
         "sstack-prompt"
       ]
